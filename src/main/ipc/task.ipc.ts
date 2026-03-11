@@ -6,6 +6,19 @@ import ffmpeg from 'fluent-ffmpeg'
 import { join } from 'path'
 import { mkdirSync, existsSync } from 'fs'
 import { tmpdir } from 'os'
+import { execSync } from 'child_process'
+
+// 设置 ffmpeg / ffprobe 路径（Electron 打包环境下可能找不到）
+try {
+  const ffmpegPath = execSync('which ffmpeg').toString().trim()
+  const ffprobePath = execSync('which ffprobe').toString().trim()
+  if (ffmpegPath) ffmpeg.setFfmpegPath(ffmpegPath)
+  if (ffprobePath) ffmpeg.setFfprobePath(ffprobePath)
+  console.log('[task.ipc] ffmpeg path:', ffmpegPath)
+  console.log('[task.ipc] ffprobe path:', ffprobePath)
+} catch (e) {
+  console.warn('[task.ipc] Failed to locate ffmpeg/ffprobe:', e)
+}
 
 // 简单的内存任务存储（MVP 阶段）
 const tasks = new Map<string, Task>()
@@ -205,6 +218,7 @@ async function runProcessingPipeline(taskId: string): Promise<void> {
 
   try {
     // === Stage 0: 读取视频文件 ===
+    console.log(`[Pipeline:${taskId}] Stage 0: 读取视频文件...`)
     updateProgress(0, 0, '正在读取视频文件...')
     // 验证文件存在
     if (!existsSync(task.videoMeta.filePath)) {
@@ -213,18 +227,30 @@ async function runProcessingPipeline(taskId: string): Promise<void> {
     updateProgress(0, 50, `正在解析视频: ${task.videoMeta.fileName}`)
     await sleep(500) // 给 UI 时间显示
     updateProgress(0, 100, `视频加载完成 — ${task.videoMeta.width}×${task.videoMeta.height}`)
+    console.log(`[Pipeline:${taskId}] Stage 0: 完成`)
     if (isCancelled()) return
 
     // === Stage 1: 提取音频轨道 ===
+    console.log(`[Pipeline:${taskId}] Stage 1: 提取音频...`)
     updateProgress(1, 0, '正在从视频中提取音频...')
-    // audioPath 后续可用于 ASR API
-    const _audioPath = await extractAudio(task.videoMeta.filePath, taskId, (pct) => {
-      updateProgress(1, pct, `提取音频中... ${pct}%`)
-    })
-    updateProgress(1, 100, `音频提取完成 → ${_audioPath}`)
+    let _audioPath: string
+    try {
+      // audioPath 后续可用于 ASR API
+      _audioPath = await extractAudio(task.videoMeta.filePath, taskId, (pct) => {
+        updateProgress(1, pct, `提取音频中... ${pct}%`)
+      })
+      updateProgress(1, 100, `音频提取完成 → ${_audioPath}`)
+      console.log(`[Pipeline:${taskId}] Stage 1: 完成, audioPath=${_audioPath}`)
+    } catch (audioErr: any) {
+      console.error(`[Pipeline:${taskId}] Stage 1: 音频提取失败:`, audioErr)
+      sendAILog(taskId, `⚠️ 音频提取失败: ${audioErr.message}，将跳过此步骤继续处理`)
+      updateProgress(1, 100, `音频提取跳过（${audioErr.message}）`)
+      _audioPath = ''
+    }
     if (isCancelled()) return
 
     // === Stage 2: 语音转写 ===
+    console.log(`[Pipeline:${taskId}] Stage 2: 语音转写...`)
     updateProgress(2, 0, '正在进行语音转写...')
     // TODO: 接入真实 ASR API (MiniMax Speech-to-Text / Whisper)
     // 目前使用音频文件路径作为占位，后续接入 ASR
@@ -239,6 +265,7 @@ async function runProcessingPipeline(taskId: string): Promise<void> {
     if (isCancelled()) return
 
     // === Stage 3-4-5-6: AI 分析（合并为一次 LLM 调用） ===
+    console.log(`[Pipeline:${taskId}] Stage 3-6: AI 分析...`)
     updateProgress(3, 0, '正在启动 AI 分析引擎...')
 
     console.log('[Pipeline] LLM config check:', {
@@ -354,6 +381,7 @@ async function runProcessingPipeline(taskId: string): Promise<void> {
     }
 
     // === 完成 ===
+    console.log(`[Pipeline:${taskId}] All stages done, finalizing...`)
     if (!task.result) {
       task.result = {
         clips: [],
@@ -380,6 +408,7 @@ async function runProcessingPipeline(taskId: string): Promise<void> {
       win.webContents.send(IPC_CHANNELS.TASK_COMPLETE, taskId, task)
     }
   } catch (err: any) {
+    console.error(`[Pipeline:${taskId}] FATAL ERROR:`, err)
     if (!isCancelled()) {
       task.status = 'failed'
       task.updatedAt = Date.now()
@@ -397,7 +426,7 @@ async function runProcessingPipeline(taskId: string): Promise<void> {
   }
 }
 
-/** 提取音频到临时文件 */
+/** 提取音频到临时文件（带超时保护） */
 function extractAudio(
   videoPath: string,
   taskId: string,
@@ -410,21 +439,37 @@ function extractAudio(
     }
     const audioPath = join(tempDir, 'audio.wav')
 
-    ffmpeg(videoPath)
+    console.log(`[extractAudio:${taskId}] Starting... input=${videoPath}, output=${audioPath}`)
+
+    // 超时保护：120秒后强制失败
+    const timeout = setTimeout(() => {
+      console.error(`[extractAudio:${taskId}] Timeout after 120s`)
+      try { command.kill('SIGKILL') } catch (_e) { /* ignore */ }
+      reject(new Error('音频提取超时（120秒）'))
+    }, 120_000)
+
+    const command = ffmpeg(videoPath)
       .noVideo()
       .audioChannels(1)
       .audioFrequency(16000)
       .audioCodec('pcm_s16le')
       .format('wav')
+      .on('start', (cmdline) => {
+        console.log(`[extractAudio:${taskId}] ffmpeg command: ${cmdline}`)
+      })
       .on('progress', (progress) => {
         if (progress.percent) {
           onProgress(Math.round(progress.percent))
         }
       })
       .on('end', () => {
+        clearTimeout(timeout)
+        console.log(`[extractAudio:${taskId}] Completed successfully`)
         resolve(audioPath)
       })
       .on('error', (err) => {
+        clearTimeout(timeout)
+        console.error(`[extractAudio:${taskId}] Error:`, err)
         reject(new Error(`音频提取失败: ${err.message}`))
       })
       .save(audioPath)
@@ -432,9 +477,16 @@ function extractAudio(
 }
 
 function sendProgressToRenderer(taskId: string, progress: TaskProgress): void {
-  const windows = BrowserWindow.getAllWindows()
-  for (const win of windows) {
-    win.webContents.send(IPC_CHANNELS.TASK_PROGRESS, taskId, progress)
+  try {
+    const windows = BrowserWindow.getAllWindows()
+    console.log(`[sendProgress:${taskId}] stage=${progress.stage}, idx=${progress.stageIndex}, pct=${progress.stageProgress}, windows=${windows.length}`)
+    for (const win of windows) {
+      if (!win.isDestroyed()) {
+        win.webContents.send(IPC_CHANNELS.TASK_PROGRESS, taskId, progress)
+      }
+    }
+  } catch (err) {
+    console.error(`[sendProgress:${taskId}] Error:`, err)
   }
 }
 
