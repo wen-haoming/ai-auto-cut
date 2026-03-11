@@ -1,0 +1,133 @@
+/** 处理模式 */
+export type ProcessMode = 'clip' | 'summary' | 'subtitle_cn' | 'subtitle_bilingual'
+
+/** 字幕语言模式 */
+export type SubtitleMode = 'cn' | 'bilingual'
+
+/** 导出格式 */
+export type ExportFormat = 'video' | 'srt' | 'json' | 'txt'
+
+/** 任务状态 */
+export type TaskStatus = 'queued' | 'running' | 'review' | 'exported' | 'failed' | 'cancelled'
+
+/** 处理阶段 */
+export type ProcessingStage =
+  | 'uploading'
+  | 'extracting_audio'
+  | 'transcribing'
+  | 'analyzing'
+  | 'generating_clips'
+  | 'generating_summary'
+  | 'generating_subtitles'
+  | 'ready'
+
+/** 视频元数据 */
+export interface VideoMeta {
+  filePath: string
+  fileName: string
+  duration: number
+  width: number
+  height: number
+  fps: number
+  codec: string
+  fileSize: number
+  thumbnailPath?: string
+}
+
+/** 任务配置 */
+export interface TaskConfig {
+  modes: ProcessMode[]
+  targetDuration?: number // 精华版目标时长（秒）
+  subtitleMode: SubtitleMode
+  exportFormats: ExportFormat[]
+}
+
+/** 切片候选 */
+export interface ClipCandidate {
+  id: string
+  title: string
+  startTime: number
+  endTime: number
+  duration: number
+  summary: string
+  reason: string
+  score: number
+  selected: boolean
+}
+
+/** 精华版片段 */
+export interface SummarySegment {
+  id: string
+  startTime: number
+  endTime: number
+  duration: number
+  reason: string
+  locked: boolean
+}
+
+/** 字幕条目 */
+export interface SubtitleEntry {
+  id: string
+  index: number
+  startTime: number
+  endTime: number
+  text: string
+  translatedText?: string
+}
+
+/** 任务进度 */
+export interface TaskProgress {
+  stage: ProcessingStage
+  stageIndex: number
+  totalStages: number
+  stageProgress: number // 0-100
+  message: string
+  elapsedMs: number
+}
+
+/** 任务结果 */
+export interface TaskResult {
+  clips: ClipCandidate[]
+  summary: SummarySegment[]
+  subtitles: SubtitleEntry[]
+  transcript: string
+}
+
+/** 完整任务 */
+export interface Task {
+  id: string
+  videoMeta: VideoMeta
+  config: TaskConfig
+  status: TaskStatus
+  progress: TaskProgress
+  result?: TaskResult
+  createdAt: number
+  updatedAt: number
+  outputDir?: string
+}
+
+/** IPC 通道名 */
+export const IPC_CHANNELS = {
+  // 任务管理
+  TASK_CREATE: 'task:create',
+  TASK_START: 'task:start',
+  TASK_CANCEL: 'task:cancel',
+  TASK_GET: 'task:get',
+  TASK_LIST: 'task:list',
+  TASK_EXPORT: 'task:export',
+
+  // 进度事件
+  TASK_PROGRESS: 'task:progress',
+  TASK_COMPLETE: 'task:complete',
+  TASK_ERROR: 'task:error',
+  TASK_LOG: 'task:log',
+
+  // 文件操作
+  FILE_SELECT_VIDEO: 'file:select-video',
+  FILE_SELECT_OUTPUT_DIR: 'file:select-output-dir',
+  FILE_GET_VIDEO_META: 'file:get-video-meta',
+
+  // 设置
+  SETTINGS_GET: 'settings:get',
+  SETTINGS_SET: 'settings:set'
+} as const

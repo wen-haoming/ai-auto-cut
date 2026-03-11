@@ -1,0 +1,217 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Segoe UI', system-ui, sans-serif;
+  background: #141414;
+  color: #D9D9D9;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* Electron 标题栏 */
+.drag-region {
+  -webkit-app-region: drag;
+}
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* 紧凑滚动条 — NLE 风格 */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #333;
+  border-radius: 2px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #444;
+}
+
+/* 面板卡片 — 扁平无圆角 */
+.panel-card {
+  background: #1D1D1D;
+  border: 1px solid #2A2A2A;
+  border-radius: 3px;
+}
+.panel-card-hover:hover {
+  background: #222222;
+  border-color: #333;
+}
+
+/* 主按钮 */
+.btn-primary {
+  background: #4A90D9;
+  border: none;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  transition: background 0.15s ease;
+  cursor: pointer;
+  border-radius: 3px;
+}
+.btn-primary:hover {
+  background: #5A9DE6;
+}
+.btn-primary:active {
+  background: #3D7EC5;
+}
+
+/* 次要按钮 */
+.btn-secondary {
+  background: #2A2A2A;
+  border: 1px solid #3A3A3A;
+  color: #999;
+  font-size: 11px;
+  transition: all 0.15s ease;
+  cursor: pointer;
+  border-radius: 3px;
+}
+.btn-secondary:hover {
+  background: #313131;
+  color: #D9D9D9;
+  border-color: #4A4A4A;
+}
+
+/* 分割线 */
+.divider {
+  border-top: 1px solid #2A2A2A;
+}
+
+/* 简洁动画 */
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.animate-fade-in {
+  animation: fadeIn 0.2s ease-out forwards;
+}
+
+@keyframes fadeInUp {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-fade-in-up {
+  animation: fadeInUp 0.2s ease-out forwards;
+}
+
+/* 覆盖 Ant Design 在 NLE 风格下的一些样式 */
+.ant-tabs-tab {
+  font-size: 11px !important;
+  padding: 6px 0 !important;
+}
+.ant-tabs-nav {
+  margin-bottom: 4px !important;
+}
+.ant-tabs-ink-bar {
+  height: 2px !important;
+}
+
+/* Ant Design Modal 暗色覆盖 */
+.ant-modal-content {
+  background: #1D1D1D !important;
+  border: 1px solid #2A2A2A !important;
+  border-radius: 6px !important;
+}
+
+/* 选中态高亮条 */
+.item-active {
+  background: rgba(74, 144, 217, 0.12);
+  border-left: 2px solid #4A90D9;
+}
+
+/* ===== Ant Design X 组件暗色主题优化 ===== */
+
+/* ThoughtChain 思维链 */
+.ai-thought-chain .ant-thought-chain {
+  --ant-thought-chain-item-bg: #1E1E1E;
+}
+
+.ai-thought-chain .ant-thought-chain-item {
+  background: #1E1E1E !important;
+  border: 1px solid #2A2A2A !important;
+  border-radius: 8px !important;
+  transition: all 0.2s ease;
+}
+
+.ai-thought-chain .ant-thought-chain-item:hover {
+  border-color: #3A3A3A !important;
+}
+
+.ai-thought-chain .ant-thought-chain-item-header-title {
+  color: #E0E0E0 !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+}
+
+.ai-thought-chain .ant-thought-chain-item-header-desc {
+  font-size: 11px !important;
+}
+
+/* ThoughtChain loading 状态图标 */
+.ai-thought-chain .ant-thought-chain-item-icon {
+  color: #666 !important;
+}
+
+.ai-thought-chain .ant-thought-chain-item[class*="success"] .ant-thought-chain-item-icon {
+  color: #52c41a !important;
+}
+
+.ai-thought-chain .ant-thought-chain-item[class*="loading"] .ant-thought-chain-item-icon {
+  color: #4A90D9 !important;
+}
+
+/* ThoughtChain 连接线 */
+.ai-thought-chain .ant-thought-chain-item::before {
+  border-color: #333 !important;
+}
+
+/* Bubble 气泡暗色 */
+.ai-messages-area .ant-bubble {
+  --ant-bubble-bg: transparent;
+}
+
+.ai-messages-area .ant-bubble-content {
+  background: rgba(74, 144, 217, 0.06) !important;
+  border: 1px solid rgba(74, 144, 217, 0.12) !important;
+  border-radius: 8px !important;
+  color: #D9D9D9 !important;
+  font-size: 12px !important;
+}
+
+.ai-messages-area .ant-bubble-content-text {
+  color: #D9D9D9 !important;
+}
+
+/* Bubble.List 容器 */
+.ai-messages-area .ant-bubble-list {
+  background: transparent !important;
+}
+
+/* 品牌渐变 */
+.bg-brand-gradient {
+  background: linear-gradient(135deg, #4A90D9, #7B61FF);
+}
+
+/* 脉冲光标动画 */
+@keyframes blink-cursor {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+.animate-blink-cursor {
+  animation: blink-cursor 0.8s ease-in-out infinite;
+}
