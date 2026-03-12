@@ -9,15 +9,23 @@ import {
   EyeOff,
   CheckCircle2,
   AlertCircle,
-  ExternalLink
+  ExternalLink,
+  TestTube2,
+  Sun,
+  Moon,
+  Monitor,
+  Palette
 } from 'lucide-react'
 import { useState } from 'react'
 import { MINIMAX_MODELS, MINIMAX_BASE_URL } from '@shared/types/settings'
+import type { ThemeMode } from '@shared/types/settings'
 
 export function SettingsModal() {
-  const { settings, isOpen, closeSettings, setLLMConfig, setOutputDir, saveSettings, resetSettings } =
+  const { settings, isOpen, closeSettings, setLLMConfig, setOutputDir, setTheme, saveSettings, resetSettings } =
     useSettingsStore()
   const [showApiKey, setShowApiKey] = useState(false)
+  const [testStatus, setTestStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle')
+  const [testMessage, setTestMessage] = useState('')
 
   const handleSave = () => {
     if (!settings.llm.apiKey.trim()) {
@@ -45,6 +53,38 @@ export function SettingsModal() {
     }
   }
 
+  const handleTestConnection = async () => {
+    if (!settings.llm.apiKey.trim()) {
+      message.warning('请先填写 API Key')
+      return
+    }
+
+    setTestStatus('loading')
+    setTestMessage('正在测试 API 连接...')
+
+    try {
+      if (typeof window.electronAPI === 'undefined' || !window.electronAPI.testApiConnection) {
+        throw new Error('当前环境不支持 API 测试')
+      }
+
+      const result = await window.electronAPI.testApiConnection(settings.llm.apiKey, settings.llm.model)
+
+      if (result.success) {
+        setTestStatus('success')
+        setTestMessage('✅ API 连接测试成功')
+        message.success('API 连接正常')
+      } else {
+        setTestStatus('error')
+        setTestMessage(`❌ API 连接失败: ${result.message}`)
+        message.error(`API 连接失败: ${result.message}`)
+      }
+    } catch (error: any) {
+      setTestStatus('error')
+      setTestMessage(`❌ 连接错误: ${error.message || '网络连接失败'}`)
+      message.error(`连接错误: ${error.message || '网络连接失败'}`)
+    }
+  }
+
   return (
     <Modal
       open={isOpen}
@@ -56,8 +96,8 @@ export function SettingsModal() {
       destroyOnClose
       styles={{
         content: {
-          background: '#1D1D1D',
-          border: '1px solid #2A2A2A',
+          background: 'var(--color-panel-card-bg)',
+          border: '1px solid var(--color-panel-card-border)',
           borderRadius: 6,
           padding: 0
         },
@@ -110,7 +150,14 @@ export function SettingsModal() {
                 <label className="text-2xs text-text-muted mb-1 block">API Key</label>
                 <Input
                   value={settings.llm.apiKey}
-                  onChange={(e) => setLLMConfig({ apiKey: e.target.value })}
+                  onChange={(e) => {
+                    setLLMConfig({ apiKey: e.target.value })
+                    // 重置测试状态当API Key改变时
+                    if (testStatus !== 'idle') {
+                      setTestStatus('idle')
+                      setTestMessage('')
+                    }
+                  }}
                   type={showApiKey ? 'text' : 'password'}
                   placeholder="输入 API Key"
                   prefix={<Key className="w-3 h-3 text-text-dim" />}
@@ -130,6 +177,33 @@ export function SettingsModal() {
                   </a>
                   {' '}获取
                 </p>
+                
+                {/* 测试按钮 */}
+                <div className="mt-2">
+                  <Button
+                    onClick={handleTestConnection}
+                    loading={testStatus === 'loading'}
+                    icon={<TestTube2 className="w-3 h-3" />}
+                    size="small"
+                    type={testStatus === 'success' ? 'primary' : testStatus === 'error' ? 'dashed' : 'default'}
+                    className="w-full"
+                  >
+                    {testStatus === 'loading' ? '测试中...' : '测试 API 连接'}
+                  </Button>
+                  
+                  {/* 测试结果显示 */}
+                  {testMessage && (
+                    <div className={`mt-2 p-2 rounded-sm text-2xs ${
+                      testStatus === 'success' 
+                        ? 'bg-functional-success/8 border border-functional-success/15 text-functional-success'
+                        : testStatus === 'error'
+                        ? 'bg-functional-error/8 border border-functional-error/15 text-functional-error'
+                        : 'bg-surface-850 border border-surface-700 text-text-dim'
+                    }`}>
+                      {testMessage}
+                    </div>
+                  )}
+                </div>
               </div>
 
               {/* 模型 */}
@@ -163,6 +237,37 @@ export function SettingsModal() {
                   <span className="text-2xs text-functional-warning">请配置 API Key</span>
                 </div>
               )}
+            </div>
+          </div>
+
+          <div className="border-t border-surface-700" />
+
+          {/* 主题切换 */}
+          <div>
+            <div className="flex items-center gap-1 mb-2">
+              <Palette className="w-3 h-3 text-brand-blue" />
+              <span className="text-xs font-medium text-text-primary">外观主题</span>
+            </div>
+            <div className="flex gap-2">
+              {([{ key: 'dark', icon: <Moon className="w-3.5 h-3.5" />, label: '深色' },
+                { key: 'light', icon: <Sun className="w-3.5 h-3.5" />, label: '浅色' },
+                { key: 'system', icon: <Monitor className="w-3.5 h-3.5" />, label: '跟随系统' }
+              ] as { key: ThemeMode; icon: React.ReactNode; label: string }[]).map((item) => (
+                <button
+                  key={item.key}
+                  onClick={() => setTheme(item.key)}
+                  className={`
+                    flex-1 flex items-center justify-center gap-1.5 h-8 rounded-sm border text-xs cursor-pointer transition-colors
+                    ${settings.theme === item.key
+                      ? 'bg-brand-blue/15 border-brand-blue/40 text-brand-blue'
+                      : 'bg-surface-850 border-surface-700 text-text-secondary hover:border-surface-600 hover:text-text-primary'
+                    }
+                  `}
+                >
+                  {item.icon}
+                  {item.label}
+                </button>
+              ))}
             </div>
           </div>
 

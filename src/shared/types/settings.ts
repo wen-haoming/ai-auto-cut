@@ -18,22 +18,27 @@ export interface LLMConfig {
   model: string
 }
 
+/** 主题模式 */
+export type ThemeMode = 'dark' | 'light' | 'system'
+
 /** 应用设置 */
 export interface AppSettings {
   llm: LLMConfig
   outputDir: string
   language: 'zh' | 'en'
+  theme: ThemeMode
 }
 
 /** 默认设置 */
 export const DEFAULT_SETTINGS: AppSettings = {
   llm: {
     provider: 'minimax',
-    apiKey: '',
+    apiKey: 'sk-cp-W0IGtunYJVzL8w9ZKKlV0sA2GokM69NY4iTLhuj2sw0QKvrk984Z48nLNEaxjExnmnaRcQqp99QhK5N37jAVvfZgu5n0DSTSWVXAJtQpDvfwYsK0U8UKWR8',
     model: 'MiniMax-M2.5'
   },
   outputDir: '',
-  language: 'zh'
+  language: 'zh',
+  theme: 'dark'
 }
 
 /** 项目文件节点类型 */
@@ -49,6 +54,10 @@ export interface ProjectFileNode {
   children?: ProjectFileNode[]
   /** 视频元信息，仅 video 类型有 */
   duration?: number
+  /** 切片起始时间（秒），仅 clip/summary 类型有 */
+  startTime?: number
+  /** 切片结束时间（秒），仅 clip/summary 类型有 */
+  endTime?: number
   /** 缩略图路径 */
   thumbnail?: string
   /** 创建时间 */

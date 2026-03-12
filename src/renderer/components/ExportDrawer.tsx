@@ -1,6 +1,10 @@
 import { useState } from 'react'
-import { Drawer, Switch, Radio, Progress } from 'antd'
-import { Download, FolderOpen, Film, Captions, FileText, Zap } from 'lucide-react'
+import { Drawer, Switch, Radio, Progress, message } from 'antd'
+import { Download, FolderOpen, Film, Captions, FileText, Zap, CheckCircle } from 'lucide-react'
+import { useTaskStore } from '../store/useTaskStore'
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const electronAPI = (window as any).electronAPI as any
 
 interface ExportDrawerProps {
   open: boolean
@@ -8,6 +12,7 @@ interface ExportDrawerProps {
 }
 
 export function ExportDrawer({ open, onClose }: ExportDrawerProps) {
+  const { currentTask } = useTaskStore()
   const [exportVideo, setExportVideo] = useState(true)
   const [exportSrt, setExportSrt] = useState(true)
   const [exportScript, setExportScript] = useState(true)
@@ -15,16 +20,61 @@ export function ExportDrawer({ open, onClose }: ExportDrawerProps) {
   const [subtitleStyle, setSubtitleStyle] = useState<'cn' | 'bilingual'>('cn')
   const [exporting, setExporting] = useState(false)
   const [exportProgress, setExportProgress] = useState(0)
+  const [exportDone, setExportDone] = useState(false)
+  const [outputDir, setOutputDir] = useState('')
 
-  const handleExport = () => {
+  const handleExport = async () => {
+    if (!currentTask?.id) {
+      message.warning('没有可导出的任务')
+      return
+    }
+
+    // 如果已经导出过且文件存在，直接打开目录
+    if (currentTask.outputDir && exportDone) {
+      if (electronAPI?.showInFolder) {
+        electronAPI.showInFolder(currentTask.outputDir)
+      }
+      return
+    }
+
     setExporting(true)
-    setExportProgress(0)
-    const timer = setInterval(() => {
-      setExportProgress((prev) => {
-        if (prev >= 100) { clearInterval(timer); setExporting(false); return 100 }
-        return prev + Math.random() * 15
-      })
-    }, 500)
+    setExportProgress(10)
+    setExportDone(false)
+
+    try {
+      if (!electronAPI?.exportClips) {
+        throw new Error('导出 API 不可用')
+      }
+
+      setExportProgress(30)
+      const result = await electronAPI.exportClips(currentTask.id)
+      setExportProgress(100)
+      setExportDone(true)
+      setOutputDir(result.outputDir || '')
+
+      const successCount = result.results?.filter((r: any) => r.success).length || 0
+      const failCount = result.results?.filter((r: any) => !r.success).length || 0
+
+      if (failCount > 0) {
+        message.warning(`导出完成：${successCount} 个成功，${failCount} 个失败`)
+      } else {
+        message.success(`导出完成！共 ${successCount} 个文件`)
+      }
+    } catch (err: any) {
+      message.error(`导出失败: ${err.message}`)
+      setExportProgress(0)
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  const handleOpenFolder = async () => {
+    const dir = outputDir || currentTask?.outputDir
+    if (dir && electronAPI?.showInFolder) {
+      await electronAPI.showInFolder(dir)
+    } else {
+      message.info('输出目录不可用')
+    }
   }
 
   return (
@@ -40,7 +90,7 @@ export function ExportDrawer({ open, onClose }: ExportDrawerProps) {
       width={320}
       styles={{
         body: { padding: '12px 16px' },
-        header: { borderBottom: '1px solid #2A2A2A', padding: '8px 16px' }
+        header: { borderBottom: '1px solid var(--color-divider)', padding: '8px 16px' }
       }}
     >
       <div className="space-y-4">
@@ -81,29 +131,50 @@ export function ExportDrawer({ open, onClose }: ExportDrawerProps) {
         {/* 输出目录 */}
         <div className="space-y-1.5">
           <h4 className="text-xs font-medium text-text-primary">输出目录</h4>
-          <button className="w-full flex items-center gap-1.5 py-1.5 px-2 rounded-sm bg-surface-850 text-xs text-text-secondary hover:bg-surface-750 cursor-pointer transition-colors border border-surface-700">
+          <button
+            onClick={handleOpenFolder}
+            className="w-full flex items-center gap-1.5 py-1.5 px-2 rounded-sm bg-surface-850 text-xs text-text-secondary hover:bg-surface-750 cursor-pointer transition-colors border border-surface-700"
+          >
             <FolderOpen className="w-3 h-3" />
-            <span className="flex-1 text-left truncate">~/Desktop/AI-Cut-Output</span>
-            <span className="text-2xs text-brand-blue">更改</span>
+            <span className="flex-1 text-left truncate">
+              {outputDir || currentTask?.outputDir || '~/ai-cut-output/'}
+            </span>
+            <span className="text-2xs text-brand-blue">打开</span>
           </button>
         </div>
 
         {/* 进度 */}
-        {exporting && (
+        {(exporting || exportDone) && (
           <div className="space-y-1">
-            <Progress percent={Math.round(exportProgress)} strokeColor="#4A90D9" trailColor="#2A2A2A" size="small" />
-            <p className="text-2xs text-text-muted text-center">导出中 {Math.round(exportProgress)}%</p>
+            <Progress
+              percent={Math.round(exportProgress)}
+              strokeColor={exportDone ? '#52C41A' : '#1677FF'}
+              trailColor="var(--color-surface-700)"
+              size="small"
+            />
+            <p className="text-2xs text-text-muted text-center">
+              {exportDone ? '✅ 导出完成' : `导出中 ${Math.round(exportProgress)}%`}
+            </p>
           </div>
         )}
 
         {/* 导出按钮 */}
         <button
-          onClick={handleExport}
+          onClick={exportDone ? handleOpenFolder : handleExport}
           disabled={exporting}
           className="btn-primary w-full py-2 flex items-center justify-center gap-1.5 disabled:opacity-50"
         >
-          <Download className="w-3.5 h-3.5" />
-          {exporting ? '导出中...' : '开始导出'}
+          {exportDone ? (
+            <>
+              <FolderOpen className="w-3.5 h-3.5" />
+              在 Finder 中打开
+            </>
+          ) : (
+            <>
+              <Download className="w-3.5 h-3.5" />
+              {exporting ? '导出中...' : '开始导出'}
+            </>
+          )}
         </button>
       </div>
     </Drawer>

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { useTaskStore } from '../store/useTaskStore'
 import { ClipCandidateList } from '../components/ClipCandidateList'
 import { PreviewPlayer } from '../components/PreviewPlayer'
@@ -12,19 +12,60 @@ import {
   Scissors,
   Zap,
   Captions,
-  FileText
+  FileText,
+  FolderOpen
 } from 'lucide-react'
 import { formatTime, formatDuration } from '@shared/utils/timecode'
 import type { ClipCandidate, SummarySegment, SubtitleEntry } from '@shared/types/task'
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const electronAPI = (window as any).electronAPI as any
+
 export function ResultsPage() {
-  const { currentTask, setCurrentPage } = useTaskStore()
+  const { currentTask, setCurrentPage, previewTime: storePreviewTime, previewClipRange: storeClipRange } = useTaskStore()
   const [activeTab, setActiveTab] = useState('clips')
   const [exportOpen, setExportOpen] = useState(false)
   const [clips, setClips] = useState<ClipCandidate[]>([])
   const [summarySegments, setSummarySegments] = useState<SummarySegment[]>([])
   const [subtitles, setSubtitles] = useState<SubtitleEntry[]>([])
   const [previewTime, setPreviewTime] = useState(0)
+  const [clipRange, setClipRange] = useState<{ start: number; end: number; _ts?: number } | null>(null)
+
+  // ========== 拖拽分隔 ==========
+  const containerRef = useRef<HTMLDivElement>(null)
+  const [videoHeightPercent, setVideoHeightPercent] = useState(50) // 视频区域占比百分比
+  const isDraggingRef = useRef(false)
+
+  const handleDragStart = useCallback((e: React.MouseEvent) => {
+    e.preventDefault()
+    isDraggingRef.current = true
+    const startY = e.clientY
+    const startPercent = videoHeightPercent
+
+    const handleMouseMove = (e: MouseEvent) => {
+      if (!isDraggingRef.current) return
+      const container = containerRef.current
+      if (!container) return
+      const containerHeight = container.getBoundingClientRect().height
+      if (containerHeight <= 0) return
+      const deltaPercent = ((e.clientY - startY) / containerHeight) * 100
+      const newPercent = Math.max(20, Math.min(80, startPercent + deltaPercent))
+      setVideoHeightPercent(newPercent)
+    }
+
+    const handleMouseUp = () => {
+      isDraggingRef.current = false
+      document.removeEventListener('mousemove', handleMouseMove)
+      document.removeEventListener('mouseup', handleMouseUp)
+      document.body.style.cursor = ''
+      document.body.style.userSelect = ''
+    }
+
+    document.addEventListener('mousemove', handleMouseMove)
+    document.addEventListener('mouseup', handleMouseUp)
+    document.body.style.cursor = 'row-resize'
+    document.body.style.userSelect = 'none'
+  }, [videoHeightPercent])
 
   useEffect(() => {
     if (currentTask?.result) {
@@ -34,6 +75,17 @@ export function ResultsPage() {
     }
   }, [currentTask?.result])
 
+  // 侧边栏点击切片时的跳转（使用 _ts 保证每次点击都触发）
+  useEffect(() => {
+    if (storeClipRange) {
+      setPreviewTime(storeClipRange.start)
+      setClipRange({ start: storeClipRange.start, end: storeClipRange.end, _ts: storeClipRange._ts })
+    } else if (storePreviewTime > 0) {
+      setPreviewTime(storePreviewTime)
+      setClipRange(null)
+    }
+  }, [storePreviewTime, storeClipRange?._ts])
+
   const selectedClips = clips.filter((c) => c.selected)
   const totalSelectedDuration = selectedClips.reduce((sum, c) => sum + c.duration, 0)
   const summaryTotalDuration = summarySegments.reduce((sum, s) => sum + s.duration, 0)
@@ -42,7 +94,15 @@ export function ResultsPage() {
     setClips((prev) => prev.map((c) => (c.id === clipId ? { ...c, selected: !c.selected } : c)))
   }
 
-  const handleJumpToTime = (time: number) => setPreviewTime(time)
+  const handleJumpToTime = (time: number) => {
+    setPreviewTime(time)
+    setClipRange(null)
+  }
+
+  const handlePlayClip = (clip: ClipCandidate) => {
+    setPreviewTime(clip.startTime)
+    setClipRange({ start: clip.startTime, end: clip.endTime, _ts: Date.now() })
+  }
 
   const tabItems = [
     {
@@ -54,7 +114,7 @@ export function ResultsPage() {
         </span>
       ),
       children: (
-        <ClipCandidateList clips={clips} onToggleSelect={toggleClipSelection} onJumpTo={handleJumpToTime} />
+        <ClipCandidateList clips={clips} onToggleSelect={toggleClipSelection} onJumpTo={handleJumpToTime} onPlayClip={handlePlayClip} />
       )
     },
     {
@@ -92,7 +152,7 @@ export function ResultsPage() {
           脚本
         </span>
       ),
-      children: <ScriptTab clips={selectedClips} subtitles={subtitles} />
+      children: <ScriptTab clips={selectedClips} subtitles={subtitles} transcriptPaths={currentTask?.transcriptPaths} outputDir={currentTask?.outputDir} />
     }
   ]
 
@@ -114,7 +174,29 @@ export function ResultsPage() {
           </span>
         </div>
         <div className="flex items-center gap-1.5">
-          <Button size="small" icon={<RefreshCw className="w-3 h-3" />} className="flex items-center gap-1 text-2xs">
+          <Button
+            size="small"
+            icon={<RefreshCw className="w-3 h-3" />}
+            className="flex items-center gap-1 text-2xs"
+            onClick={() => {
+              if (!currentTask) return
+              // 重新分析：用当前视频重新创建任务
+              const store = useTaskStore.getState()
+              const newTaskId = `task-${Date.now()}`
+              const newTask: any = {
+                id: newTaskId,
+                videoMeta: currentTask.videoMeta,
+                config: currentTask.config || store.taskConfig,
+                status: 'pending',
+                progress: { stage: 'uploading', stageIndex: 0, stageProgress: 0, message: '' },
+                createdAt: Date.now(),
+                updatedAt: Date.now(),
+                result: null
+              }
+              store.setCurrentTask(newTask)
+              store.setCurrentPage('processing')
+            }}
+          >
             重新分析
           </Button>
           <button
@@ -128,11 +210,19 @@ export function ResultsPage() {
       </div>
 
       {/* 主内容 */}
-      <div className="flex flex-1 overflow-hidden">
+      <div ref={containerRef} className="flex flex-1 overflow-hidden">
         <div className="flex-1 flex flex-col overflow-hidden">
-          {/* 视频预览 */}
-          <div className="shrink-0 p-3 pb-1">
-            <PreviewPlayer currentTime={previewTime} videoPath={currentTask?.videoMeta?.filePath} />
+          {/* 视频预览 — 可拖拽调整高度，默认 50% */}
+          <div className="shrink-0 p-2 pb-0 overflow-hidden" style={{ height: `${videoHeightPercent}%` }}>
+            <PreviewPlayer currentTime={previewTime} videoPath={currentTask?.videoMeta?.filePath} clipRange={clipRange} />
+          </div>
+
+          {/* 拖拽分隔条 */}
+          <div
+            className="shrink-0 h-1.5 flex items-center justify-center cursor-row-resize group hover:bg-brand-blue/10 transition-colors"
+            onMouseDown={handleDragStart}
+          >
+            <div className="w-10 h-0.5 rounded-full bg-surface-600 group-hover:bg-brand-blue/60 transition-colors" />
           </div>
 
           {/* Tab */}
@@ -224,11 +314,44 @@ function SummaryTab({
 
 function ScriptTab({
   clips,
-  subtitles
+  subtitles,
+  transcriptPaths,
+  outputDir
 }: {
   clips: ClipCandidate[]
   subtitles: SubtitleEntry[]
+  transcriptPaths?: { txt: string; json: string }
+  outputDir?: string
 }) {
+  const [transcriptText, setTranscriptText] = useState<string | null>(null)
+  const [showTranscript, setShowTranscript] = useState(false)
+
+  const handleLoadTranscript = async () => {
+    if (!transcriptPaths?.txt || !electronAPI?.readTextFile) return
+    try {
+      const result = await electronAPI.readTextFile(transcriptPaths.txt)
+      if (result.success) {
+        setTranscriptText(result.content)
+        setShowTranscript(true)
+      } else {
+        message.error('读取转写文件失败: ' + result.error)
+      }
+    } catch (err: any) {
+      message.error('读取失败: ' + err.message)
+    }
+  }
+
+  const handleOpenFile = async (filePath: string) => {
+    if (!electronAPI?.openFile) return
+    await electronAPI.openFile(filePath)
+  }
+
+  const handleShowInFolder = async () => {
+    if (!electronAPI?.showInFolder) return
+    const path = outputDir || transcriptPaths?.txt
+    if (path) await electronAPI.showInFolder(path)
+  }
+
   const handleCopy = () => {
     const text = clips
       .map((c, i) => `【片段${i + 1}】${c.title}\n时间: ${formatTime(c.startTime)} - ${formatTime(c.endTime)}\n摘要: ${c.summary}\n理由: ${c.reason}\n`)
@@ -237,8 +360,77 @@ function ScriptTab({
     message.success('已复制')
   }
 
+  const handleCopyTranscript = () => {
+    if (transcriptText) {
+      navigator.clipboard.writeText(transcriptText)
+      message.success('转写文本已复制')
+    }
+  }
+
   return (
     <div className="space-y-2 py-1">
+      {/* 转写产物区域 */}
+      {transcriptPaths && (
+        <div className="panel-card p-3 space-y-2 mb-3" style={{ borderColor: 'rgba(74, 144, 217, 0.25)' }}>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <FileText className="w-4 h-4 text-blue-400" />
+              <span className="text-xs font-medium text-text-primary">转写产物</span>
+            </div>
+            <div className="flex items-center gap-1">
+              <button onClick={handleShowInFolder} className="btn-secondary px-2 py-1 text-2xs flex items-center gap-1" title="在 Finder 中打开">
+                <FolderOpen className="w-3 h-3" />
+                打开文件夹
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            {[
+              { label: 'transcript.txt', desc: '带时间线纯文本', path: transcriptPaths.txt },
+              { label: 'transcript.json', desc: '结构化数据', path: transcriptPaths.json },
+            ].map(({ label, desc, path }) => (
+              <div key={label} className="flex items-center justify-between px-2 py-1.5 rounded hover:bg-surface-700/50 transition-colors">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-2xs text-text-secondary font-mono truncate">{label}</span>
+                  <span className="text-2xs text-text-dim">({desc})</span>
+                </div>
+                <button onClick={() => handleOpenFile(path)} className="btn-secondary px-2 py-0.5 text-2xs shrink-0">
+                  打开
+                </button>
+              </div>
+            ))}
+          </div>
+
+          {outputDir && (
+            <p className="text-2xs text-text-dim truncate mt-1" title={outputDir}>
+              📍 {outputDir}
+            </p>
+          )}
+
+          <button
+            onClick={showTranscript ? () => setShowTranscript(false) : handleLoadTranscript}
+            className="btn-secondary px-3 py-1.5 text-xs w-full flex items-center justify-center gap-1"
+          >
+            <FileText className="w-3 h-3" />
+            {showTranscript ? '收起转写文本' : '查看转写文本'}
+          </button>
+
+          {showTranscript && transcriptText && (
+            <div className="relative">
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-2xs text-text-dim">转写文本（{transcriptText.length} 字符）</span>
+                <button onClick={handleCopyTranscript} className="btn-secondary px-2 py-0.5 text-2xs">复制</button>
+              </div>
+              <pre className="text-xs text-text-secondary bg-surface-900 rounded-md p-3 max-h-[300px] overflow-y-auto whitespace-pre-wrap leading-relaxed font-mono border border-surface-700"
+              >
+                {transcriptText}
+              </pre>
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="flex items-center justify-between px-1">
         <span className="text-2xs text-text-dim">{clips.length} 个片段脚本</span>
         <div className="flex gap-1">

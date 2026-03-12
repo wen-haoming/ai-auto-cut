@@ -6,9 +6,11 @@ interface ClipCandidateListProps {
   clips: ClipCandidate[]
   onToggleSelect: (clipId: string) => void
   onJumpTo: (time: number) => void
+  /** 点击播放切片：以独立片段方式播放 */
+  onPlayClip?: (clip: ClipCandidate) => void
 }
 
-export function ClipCandidateList({ clips, onToggleSelect, onJumpTo }: ClipCandidateListProps) {
+export function ClipCandidateList({ clips, onToggleSelect, onJumpTo, onPlayClip }: ClipCandidateListProps) {
   return (
     <div className="space-y-1 py-1">
       {clips.map((clip) => (
@@ -20,7 +22,7 @@ export function ClipCandidateList({ clips, onToggleSelect, onJumpTo }: ClipCandi
               ? 'border-brand-blue/30 bg-brand-blue/5'
               : 'panel-card-hover'}
           `}
-          onClick={() => onJumpTo(clip.startTime)}
+          onClick={() => onPlayClip ? onPlayClip(clip) : onJumpTo(clip.startTime)}
         >
           <div className="flex items-center gap-2.5">
             {/* 选择框 */}

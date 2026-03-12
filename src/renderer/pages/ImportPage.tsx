@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useTaskStore } from '../store/useTaskStore'
 import { useProjectStore } from '../store/useProjectStore'
 import { UploadHero } from '../components/UploadHero'
@@ -17,9 +17,19 @@ export function ImportPage() {
     setCurrentTask,
     setCurrentPage
   } = useTaskStore()
-  const { addVideo, projectFiles } = useProjectStore()
+  const { addVideo, projectFiles, selectedNodeId } = useProjectStore()
 
   const [loading, setLoading] = useState(false)
+
+  // 监听左侧选中视频节点变化，自动加载对应视频
+  useEffect(() => {
+    if (!selectedNodeId) return
+    const selectedNode = projectFiles.find((f) => f.id === selectedNodeId)
+    if (!selectedNode || selectedNode.type !== 'video' || !selectedNode.path) return
+    // 如果已经是当前选中的视频，不重复加载
+    if (videoPath === selectedNode.path) return
+    handleVideoSelected(selectedNode.path)
+  }, [selectedNodeId])
 
   const handleVideoSelected = async (path: string) => {
     setVideoPath(path)

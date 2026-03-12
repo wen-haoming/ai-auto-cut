@@ -22,11 +22,21 @@ const api = {
   exportTask: (taskId: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.TASK_EXPORT, taskId),
 
+  exportClips: (taskId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.TASK_EXPORT_CLIPS, taskId),
+
+  // 裁切导出单个视频片段
+  trimExport: (videoPath: string, startTime: number, endTime: number, outputFileName?: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.TASK_TRIM_EXPORT, videoPath, startTime, endTime, outputFileName),
+
   // 进度监听
   onTaskProgress: (callback: (taskId: string, progress: TaskProgress) => void) => {
-    const handler = (_event: Electron.IpcRendererEvent, taskId: string, progress: TaskProgress) =>
+    const handler = (_event: Electron.IpcRendererEvent, taskId: string, progress: TaskProgress) => {
+      console.log('[preload] onTaskProgress handler called:', taskId, progress?.stage, progress?.stageIndex)
       callback(taskId, progress)
+    }
     ipcRenderer.on(IPC_CHANNELS.TASK_PROGRESS, handler)
+    console.log('[preload] Registered onTaskProgress listener on channel:', IPC_CHANNELS.TASK_PROGRESS)
     return () => ipcRenderer.removeListener(IPC_CHANNELS.TASK_PROGRESS, handler)
   },
 
@@ -72,10 +82,47 @@ const api = {
   getVideoMeta: (filePath: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.FILE_GET_VIDEO_META, filePath),
 
+  // 打开文件（用系统默认程序）
+  openFile: (filePath: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.FILE_OPEN, filePath),
+
+  // 在 Finder 中显示文件
+  showInFolder: (filePath: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.FILE_SHOW_IN_FOLDER, filePath),
+
+  // 读取文本文件内容
+  readTextFile: (filePath: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.FILE_READ_TEXT, filePath),
+
+  // 扫描输出目录，获取磁盘上已有的历史记录
+  scanOutputDir: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.FILE_SCAN_OUTPUT),
+
+  // 删除文件或文件夹（默认移到废纸篓）
+  deleteFile: (targetPath: string, useTrash: boolean = true) =>
+    ipcRenderer.invoke(IPC_CHANNELS.FILE_DELETE, targetPath, useTrash),
+
   // 设置同步到主进程
   syncSettings: (settings: any) =>
-    ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_SET, settings)
+    ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_SET, settings),
+
+  // API 连接测试
+  testApiConnection: (apiKey: string, model: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.API_TEST, apiKey, model),
+
+  // 轮询任务状态（作为 ipcRenderer.on 的备用方案）
+  pollTaskProgress: (taskId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.TASK_GET, taskId)
 }
+
+// 全局调试：直接在 preload 层监听 task:progress
+ipcRenderer.on('task:progress', (_evt, taskId, progress) => {
+  console.log('[preload:GLOBAL] task:progress received:', taskId, progress?.stage, progress?.stageIndex, progress?.stageProgress)
+  // 只在第一次触发时弹窗确认
+  if (progress?.stageIndex === 0 && progress?.stageProgress === 0) {
+    console.warn('🔴🔴🔴 PRELOAD RECEIVED FIRST PROGRESS EVENT! taskId=' + taskId)
+  }
+})
 
 contextBridge.exposeInMainWorld('electronAPI', api)
 

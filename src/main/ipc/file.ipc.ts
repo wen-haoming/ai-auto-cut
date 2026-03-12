@@ -1,4 +1,4 @@
-import { ipcMain, dialog } from 'electron'
+import { ipcMain, dialog, shell } from 'electron'
 import { IPC_CHANNELS } from '@shared/types/task'
 import ffmpeg from 'fluent-ffmpeg'
 
@@ -86,5 +86,147 @@ export function registerFileIPC(): void {
         thumbnailPath: undefined
       }
     }
+  })
+
+  // 用默认程序打开文件
+  ipcMain.handle(IPC_CHANNELS.FILE_OPEN, async (_event, filePath: string) => {
+    try {
+      await shell.openPath(filePath)
+      return { success: true }
+    } catch (err: any) {
+      return { success: false, error: err.message }
+    }
+  })
+
+  // 在 Finder/资源管理器 中显示文件
+  ipcMain.handle(IPC_CHANNELS.FILE_SHOW_IN_FOLDER, async (_event, filePath: string) => {
+    try {
+      shell.showItemInFolder(filePath)
+      return { success: true }
+    } catch (err: any) {
+      return { success: false, error: err.message }
+    }
+  })
+
+  // 读取文本文件内容
+  ipcMain.handle(IPC_CHANNELS.FILE_READ_TEXT, async (_event, filePath: string) => {
+    try {
+      const fs = await import('fs')
+      const content = fs.readFileSync(filePath, 'utf-8')
+      return { success: true, content }
+    } catch (err: any) {
+      return { success: false, error: err.message }
+    }
+  })
+
+  // 删除文件或文件夹（移到废纸篓）
+  ipcMain.handle(IPC_CHANNELS.FILE_DELETE, async (_event, targetPath: string, useTrash: boolean = true) => {
+    try {
+      const fs = await import('fs')
+      if (!fs.existsSync(targetPath)) {
+        return { success: true, message: '文件不存在，无需删除' }
+      }
+
+      if (useTrash) {
+        // 移到废纸篓（更安全）
+        await shell.trashItem(targetPath)
+      } else {
+        // 直接删除
+        const stat = fs.statSync(targetPath)
+        if (stat.isDirectory()) {
+          fs.rmSync(targetPath, { recursive: true, force: true })
+        } else {
+          fs.unlinkSync(targetPath)
+        }
+      }
+
+      return { success: true }
+    } catch (err: any) {
+      console.error('[FILE_DELETE] Error:', err)
+      return { success: false, error: err.message }
+    }
+  })
+
+  // 扫描输出目录，返回磁盘上已有的历史文件夹结构
+  ipcMain.handle(IPC_CHANNELS.FILE_SCAN_OUTPUT, async () => {
+    const { homedir } = await import('os')
+    const { join } = await import('path')
+    const fs = await import('fs')
+
+    const baseDir = join(homedir(), 'ai-cut-output')
+    if (!fs.existsSync(baseDir)) return []
+
+    const results: {
+      videoName: string
+      dateStr: string
+      folderPath: string
+      clips: { name: string; path: string }[]
+      summaries: { name: string; path: string }[]
+      transcriptPath?: string
+    }[] = []
+
+    try {
+      // 遍历日期文件夹: ~/ai-cut-output/{date}/
+      const dateDirs = fs.readdirSync(baseDir, { withFileTypes: true })
+        .filter((d: any) => d.isDirectory())
+        .sort((a: any, b: any) => b.name.localeCompare(a.name)) // 最新日期在前
+
+      for (const dateDir of dateDirs) {
+        const datePath = join(baseDir, dateDir.name)
+        // 遍历视频文件夹: ~/ai-cut-output/{date}/{videoName}/
+        const videoDirs = fs.readdirSync(datePath, { withFileTypes: true })
+          .filter((d: any) => d.isDirectory())
+
+        for (const videoDir of videoDirs) {
+          const videoPath = join(datePath, videoDir.name)
+          const clips: { name: string; path: string }[] = []
+          const summaries: { name: string; path: string }[] = []
+          let transcriptPath: string | undefined
+
+          // 扫描 clips 子目录
+          const clipsDir = join(videoPath, 'clips')
+          if (fs.existsSync(clipsDir)) {
+            const clipFiles = fs.readdirSync(clipsDir)
+              .filter((f: string) => f.endsWith('.mp4'))
+              .sort()
+            for (const f of clipFiles) {
+              clips.push({ name: f, path: join(clipsDir, f) })
+            }
+          }
+
+          // 扫描 summary 子目录
+          const summaryDir = join(videoPath, 'summary')
+          if (fs.existsSync(summaryDir)) {
+            const sumFiles = fs.readdirSync(summaryDir)
+              .filter((f: string) => f.endsWith('.mp4'))
+              .sort()
+            for (const f of sumFiles) {
+              summaries.push({ name: f, path: join(summaryDir, f) })
+            }
+          }
+
+          // 查找转写文本
+          const txtPath = join(videoPath, 'transcript.txt')
+          if (fs.existsSync(txtPath)) {
+            transcriptPath = txtPath
+          }
+
+          if (clips.length > 0 || summaries.length > 0) {
+            results.push({
+              videoName: videoDir.name,
+              dateStr: dateDir.name,
+              folderPath: videoPath,
+              clips,
+              summaries,
+              transcriptPath
+            })
+          }
+        }
+      }
+    } catch (err) {
+      console.error('[scanOutputDir] Error scanning output directory:', err)
+    }
+
+    return results
   })
 }

@@ -93,8 +93,8 @@ export function TaskConfigForm() {
             onChange={(val) => setTaskConfig({ targetDuration: val * 60 })}
             tooltip={{ formatter: (val) => `${val}min` }}
             styles={{
-              track: { background: '#4A90D9' },
-              handle: { borderColor: '#4A90D9' }
+              track: { background: '#1677FF' },
+              handle: { borderColor: '#1677FF' }
             }}
           />
         </div>

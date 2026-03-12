@@ -61,9 +61,9 @@ export function AIAssistantPanel({
               items={chainItems}
               size="small"
               styles={{
-                item: { background: '#1D1D1D', borderRadius: '4px', padding: '6px 10px' },
-                itemHeader: { color: '#D9D9D9', fontSize: '13px' },
-                itemContent: { color: '#999', fontSize: '12px' }
+                item: { background: 'var(--color-panel-card-bg)', borderRadius: '4px', padding: '6px 10px' },
+                itemHeader: { color: 'var(--color-text-primary)', fontSize: '13px' },
+                itemContent: { color: 'var(--color-text-secondary)', fontSize: '12px' }
               }}
             />
           </div>

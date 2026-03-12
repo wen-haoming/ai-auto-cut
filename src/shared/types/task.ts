@@ -53,6 +53,8 @@ export interface ClipCandidate {
   reason: string
   score: number
   selected: boolean
+  /** 导出后的视频文件路径 */
+  filePath?: string
 }
 
 /** 精华版片段 */
@@ -63,6 +65,8 @@ export interface SummarySegment {
   duration: number
   reason: string
   locked: boolean
+  /** 导出后的视频文件路径 */
+  filePath?: string
 }
 
 /** 字幕条目 */
@@ -101,6 +105,8 @@ export interface Task {
   status: TaskStatus
   progress: TaskProgress
   result?: TaskResult
+  /** 转写产物文件路径 */
+  transcriptPaths?: { txt: string; json: string }
   createdAt: number
   updatedAt: number
   outputDir?: string
@@ -115,6 +121,8 @@ export const IPC_CHANNELS = {
   TASK_GET: 'task:get',
   TASK_LIST: 'task:list',
   TASK_EXPORT: 'task:export',
+  TASK_EXPORT_CLIPS: 'task:export-clips',
+  TASK_TRIM_EXPORT: 'task:trim-export',
 
   // 进度事件
   TASK_PROGRESS: 'task:progress',
@@ -126,8 +134,16 @@ export const IPC_CHANNELS = {
   FILE_SELECT_VIDEO: 'file:select-video',
   FILE_SELECT_OUTPUT_DIR: 'file:select-output-dir',
   FILE_GET_VIDEO_META: 'file:get-video-meta',
+  FILE_OPEN: 'file:open',
+  FILE_SHOW_IN_FOLDER: 'file:show-in-folder',
+  FILE_READ_TEXT: 'file:read-text',
+  FILE_SCAN_OUTPUT: 'file:scan-output',
+  FILE_DELETE: 'file:delete',
 
   // 设置
   SETTINGS_GET: 'settings:get',
-  SETTINGS_SET: 'settings:set'
+  SETTINGS_SET: 'settings:set',
+
+  // API 测试
+  API_TEST: 'api:test'
 } as const

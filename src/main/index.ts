@@ -3,6 +3,7 @@ import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { registerTaskIPC } from './ipc/task.ipc'
 import { registerFileIPC } from './ipc/file.ipc'
+import { preloadWhisperModel } from './services/asr.service'
 
 // 允许 file:// 协议加载本地视频等媒体资源
 protocol.registerSchemesAsPrivileged([
@@ -66,6 +67,11 @@ app.whenReady().then(() => {
   registerFileIPC()
 
   createWindow()
+
+  // 异步预加载 faster-whisper 模型（不阻塞窗口显示）
+  preloadWhisperModel('base').catch((err) => {
+    console.warn('[main] Whisper 模型预加载失败:', err)
+  })
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

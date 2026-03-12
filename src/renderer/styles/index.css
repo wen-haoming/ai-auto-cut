@@ -2,16 +2,113 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
+/* ===== 暗色主题（默认） — Ant Design 5.x 官方暗色 ===== */
+:root,
+.dark {
   color-scheme: dark;
+  --color-surface-950: #000000;
+  --color-surface-900: #141414;
+  --color-surface-850: #1D1D1D;
+  --color-surface-800: #1F1F1F;
+  --color-surface-750: #252525;
+  --color-surface-700: #303030;
+  --color-surface-650: #3A3A3A;
+  --color-surface-600: #434343;
+  --color-surface-500: #545454;
+  --color-surface-400: #6B6B6B;
+  --color-text-primary: rgba(255, 255, 255, 0.88);
+  --color-text-secondary: rgba(255, 255, 255, 0.65);
+  --color-text-muted: rgba(255, 255, 255, 0.45);
+  --color-text-dim: rgba(255, 255, 255, 0.25);
+  --color-scrollbar-thumb: #303030;
+  --color-scrollbar-thumb-hover: #434343;
+  --color-panel-card-bg: #1F1F1F;
+  --color-panel-card-border: #303030;
+  --color-panel-card-hover-bg: #252525;
+  --color-panel-card-hover-border: #3A3A3A;
+  --color-btn-secondary-bg: #252525;
+  --color-btn-secondary-border: #3A3A3A;
+  --color-btn-secondary-text: rgba(255, 255, 255, 0.65);
+  --color-btn-secondary-hover-bg: #303030;
+  --color-btn-secondary-hover-text: rgba(255, 255, 255, 0.88);
+  --color-btn-secondary-hover-border: #434343;
+  --color-divider: #303030;
+  --color-modal-bg: #1F1F1F;
+  --color-modal-border: #303030;
+  --color-thought-chain-bg: #1F1F1F;
+  --color-thought-chain-border: #303030;
+  --color-thought-chain-hover-border: #434343;
+  --color-thought-chain-title: rgba(255, 255, 255, 0.88);
+  --color-thought-chain-icon: rgba(255, 255, 255, 0.45);
+  --color-thought-chain-line: #303030;
+  --color-bubble-bg: rgba(22, 119, 255, 0.06);
+  --color-bubble-border: rgba(22, 119, 255, 0.15);
+  --color-bubble-text: rgba(255, 255, 255, 0.88);
+  /* 品牌色 — Ant Design 5.x */
+  --color-accent: #1677FF;
+  --color-accent-hover: #4096FF;
+  --color-accent-light: rgba(22, 119, 255, 0.15);
+  --color-accent-border: rgba(22, 119, 255, 0.3);
+  --color-success: #52C41A;
+  --color-warning: #FAAD14;
+}
+
+/* ===== 亮色主题 — Ant Design 5.x 官方亮色 ===== */
+.light {
+  color-scheme: light;
+  --color-surface-950: #FFFFFF;
+  --color-surface-900: #FAFAFA;
+  --color-surface-850: #F5F5F5;
+  --color-surface-800: #F0F0F0;
+  --color-surface-750: #D9D9D9;
+  --color-surface-700: #E8E8E8;
+  --color-surface-650: #BFBFBF;
+  --color-surface-600: #8C8C8C;
+  --color-surface-500: #595959;
+  --color-surface-400: #434343;
+  --color-text-primary: rgba(0, 0, 0, 0.88);
+  --color-text-secondary: rgba(0, 0, 0, 0.65);
+  --color-text-muted: rgba(0, 0, 0, 0.45);
+  --color-text-dim: rgba(0, 0, 0, 0.25);
+  --color-scrollbar-thumb: #D9D9D9;
+  --color-scrollbar-thumb-hover: #BFBFBF;
+  --color-panel-card-bg: #FFFFFF;
+  --color-panel-card-border: #F0F0F0;
+  --color-panel-card-hover-bg: #FAFAFA;
+  --color-panel-card-hover-border: #D9D9D9;
+  --color-btn-secondary-bg: #FAFAFA;
+  --color-btn-secondary-border: #D9D9D9;
+  --color-btn-secondary-text: rgba(0, 0, 0, 0.65);
+  --color-btn-secondary-hover-bg: #F5F5F5;
+  --color-btn-secondary-hover-text: rgba(0, 0, 0, 0.88);
+  --color-btn-secondary-hover-border: #1677FF;
+  --color-divider: #F0F0F0;
+  --color-modal-bg: #FFFFFF;
+  --color-modal-border: #F0F0F0;
+  --color-thought-chain-bg: #FFFFFF;
+  --color-thought-chain-border: #F0F0F0;
+  --color-thought-chain-hover-border: #D9D9D9;
+  --color-thought-chain-title: rgba(0, 0, 0, 0.88);
+  --color-thought-chain-icon: rgba(0, 0, 0, 0.45);
+  --color-thought-chain-line: #F0F0F0;
+  --color-bubble-bg: rgba(22, 119, 255, 0.04);
+  --color-bubble-border: rgba(22, 119, 255, 0.12);
+  --color-bubble-text: rgba(0, 0, 0, 0.88);
+  /* 品牌色 — Ant Design 5.x */
+  --color-accent: #1677FF;
+  --color-accent-hover: #0958D9;
+  --color-accent-light: rgba(22, 119, 255, 0.08);
+  --color-accent-border: rgba(22, 119, 255, 0.2);
+  --color-success: #52C41A;
+  --color-warning: #FAAD14;
 }
 
 body {
   margin: 0;
   padding: 0;
   font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Segoe UI', system-ui, sans-serif;
-  background: #141414;
-  color: #D9D9D9;
+  background: var(--color-surface-900);
+  color: var(--color-text-primary);
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
   font-size: 12px;
@@ -35,61 +132,66 @@ body {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #333;
+  background: var(--color-scrollbar-thumb);
   border-radius: 2px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #444;
+  background: var(--color-scrollbar-thumb-hover);
 }
 
 /* 面板卡片 — 扁平无圆角 */
 .panel-card {
-  background: #1D1D1D;
-  border: 1px solid #2A2A2A;
+  background: var(--color-panel-card-bg);
+  border: 1px solid var(--color-panel-card-border);
   border-radius: 3px;
 }
 .panel-card-hover:hover {
-  background: #222222;
-  border-color: #333;
+  background: var(--color-panel-card-hover-bg);
+  border-color: var(--color-panel-card-hover-border);
 }
 
-/* 主按钮 */
+/* 主按钮 — Ant Design 品牌蓝 */
 .btn-primary {
-  background: #4A90D9;
-  border: none;
+  background: #1677FF;
+  border: 1px solid #1677FF;
   color: #fff;
   font-size: 12px;
   font-weight: 500;
-  transition: background 0.15s ease;
+  transition: all 0.2s ease;
   cursor: pointer;
-  border-radius: 3px;
+  border-radius: 6px;
+  box-shadow: 0 2px 0 rgba(5, 145, 255, 0.1);
 }
 .btn-primary:hover {
-  background: #5A9DE6;
+  background: #4096FF;
+  border-color: #4096FF;
+  box-shadow: 0 2px 0 rgba(5, 145, 255, 0.1);
 }
 .btn-primary:active {
-  background: #3D7EC5;
+  background: #0958D9;
+  border-color: #0958D9;
+  box-shadow: 0 2px 0 rgba(5, 145, 255, 0.1);
 }
 
 /* 次要按钮 */
 .btn-secondary {
-  background: #2A2A2A;
-  border: 1px solid #3A3A3A;
-  color: #999;
+  background: var(--color-btn-secondary-bg);
+  border: 1px solid var(--color-btn-secondary-border);
+  color: var(--color-btn-secondary-text);
   font-size: 11px;
   transition: all 0.15s ease;
   cursor: pointer;
   border-radius: 3px;
 }
 .btn-secondary:hover {
-  background: #313131;
-  color: #D9D9D9;
-  border-color: #4A4A4A;
+  background: var(--color-btn-secondary-hover-bg);
+  color: var(--color-btn-secondary-hover-text);
+  border-color: var(--color-btn-secondary-hover-border);
 }
 
 /* 分割线 */
 .divider {
-  border-top: 1px solid #2A2A2A;
+  border-top: 1px solid var(--color-divider);
 }
 
 /* 简洁动画 */
@@ -121,39 +223,39 @@ body {
   height: 2px !important;
 }
 
-/* Ant Design Modal 暗色覆盖 */
+/* Ant Design Modal 主题适配 */
 .ant-modal-content {
-  background: #1D1D1D !important;
-  border: 1px solid #2A2A2A !important;
+  background: var(--color-modal-bg) !important;
+  border: 1px solid var(--color-modal-border) !important;
   border-radius: 6px !important;
 }
 
 /* 选中态高亮条 */
 .item-active {
-  background: rgba(74, 144, 217, 0.12);
-  border-left: 2px solid #4A90D9;
+  background: var(--color-accent-light);
+  border-left: 2px solid #1677FF;
 }
 
-/* ===== Ant Design X 组件暗色主题优化 ===== */
+/* ===== Ant Design X 组件主题优化 ===== */
 
 /* ThoughtChain 思维链 */
 .ai-thought-chain .ant-thought-chain {
-  --ant-thought-chain-item-bg: #1E1E1E;
+  --ant-thought-chain-item-bg: var(--color-thought-chain-bg);
 }
 
 .ai-thought-chain .ant-thought-chain-item {
-  background: #1E1E1E !important;
-  border: 1px solid #2A2A2A !important;
+  background: var(--color-thought-chain-bg) !important;
+  border: 1px solid var(--color-thought-chain-border) !important;
   border-radius: 8px !important;
   transition: all 0.2s ease;
 }
 
 .ai-thought-chain .ant-thought-chain-item:hover {
-  border-color: #3A3A3A !important;
+  border-color: var(--color-thought-chain-hover-border) !important;
 }
 
 .ai-thought-chain .ant-thought-chain-item-header-title {
-  color: #E0E0E0 !important;
+  color: var(--color-thought-chain-title) !important;
   font-size: 12px !important;
   font-weight: 500 !important;
 }
@@ -164,7 +266,7 @@ body {
 
 /* ThoughtChain loading 状态图标 */
 .ai-thought-chain .ant-thought-chain-item-icon {
-  color: #666 !important;
+  color: var(--color-thought-chain-icon) !important;
 }
 
 .ai-thought-chain .ant-thought-chain-item[class*="success"] .ant-thought-chain-item-icon {
@@ -172,29 +274,29 @@ body {
 }
 
 .ai-thought-chain .ant-thought-chain-item[class*="loading"] .ant-thought-chain-item-icon {
-  color: #4A90D9 !important;
+  color: #1677FF !important;
 }
 
 /* ThoughtChain 连接线 */
 .ai-thought-chain .ant-thought-chain-item::before {
-  border-color: #333 !important;
+  border-color: var(--color-thought-chain-line) !important;
 }
 
-/* Bubble 气泡暗色 */
+/* Bubble 气泡 */
 .ai-messages-area .ant-bubble {
   --ant-bubble-bg: transparent;
 }
 
 .ai-messages-area .ant-bubble-content {
-  background: rgba(74, 144, 217, 0.06) !important;
-  border: 1px solid rgba(74, 144, 217, 0.12) !important;
+  background: var(--color-bubble-bg) !important;
+  border: 1px solid var(--color-bubble-border) !important;
   border-radius: 8px !important;
-  color: #D9D9D9 !important;
+  color: var(--color-bubble-text) !important;
   font-size: 12px !important;
 }
 
 .ai-messages-area .ant-bubble-content-text {
-  color: #D9D9D9 !important;
+  color: var(--color-bubble-text) !important;
 }
 
 /* Bubble.List 容器 */
@@ -204,7 +306,7 @@ body {
 
 /* 品牌渐变 */
 .bg-brand-gradient {
-  background: linear-gradient(135deg, #4A90D9, #7B61FF);
+  background: linear-gradient(135deg, #1677FF, #4096FF);
 }
 
 /* 脉冲光标动画 */
@@ -214,4 +316,397 @@ body {
 }
 .animate-blink-cursor {
   animation: blink-cursor 0.8s ease-in-out infinite;
+}
+
+/* ===== Ant Design 主题兼容 ===== */
+.light .ant-tabs-tab {
+  color: var(--color-text-muted) !important;
+}
+.light .ant-tabs-tab-active .ant-tabs-tab-btn {
+  color: var(--color-accent) !important;
+}
+.light .ant-tabs-ink-bar {
+  background: var(--color-accent) !important;
+}
+.light .ant-modal-content {
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.08), 0 4px 16px rgba(0, 0, 0, 0.04) !important;
+}
+.light .ant-modal-header {
+  background: var(--color-modal-bg) !important;
+}
+.light .ant-modal-title {
+  color: var(--color-text-primary) !important;
+}
+.light .ant-modal-close {
+  color: var(--color-text-muted) !important;
+}
+.light .ant-modal-body {
+  color: var(--color-text-primary) !important;
+}
+.light .ant-dropdown-menu {
+  background: var(--color-panel-card-bg) !important;
+  border: 1px solid var(--color-panel-card-border) !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.06), 0 2px 8px rgba(0, 0, 0, 0.04) !important;
+  border-radius: 8px !important;
+}
+.light .ant-dropdown-menu-item {
+  color: var(--color-text-secondary) !important;
+  border-radius: 4px !important;
+}
+.light .ant-dropdown-menu-item:hover {
+  background: var(--color-panel-card-hover-bg) !important;
+}
+.light .ant-tooltip-inner {
+  background: rgba(0, 0, 0, 0.85) !important;
+  color: #FFFFFF !important;
+  border-radius: 6px !important;
+}
+
+/* ===== Ant Design 浅色主题 Input/Select/Button 适配 ===== */
+.light .ant-input {
+  background: #FFFFFF !important;
+  border-color: #D9D9D9 !important;
+  color: rgba(0, 0, 0, 0.88) !important;
+}
+.light .ant-input:hover {
+  border-color: #4096FF !important;
+}
+.light .ant-input:focus,
+.light .ant-input-focused {
+  border-color: #1677FF !important;
+  box-shadow: 0 0 0 2px rgba(22, 119, 255, 0.06) !important;
+}
+.light .ant-input-affix-wrapper {
+  background: #FFFFFF !important;
+  border-color: #D9D9D9 !important;
+}
+.light .ant-input-affix-wrapper:hover {
+  border-color: #4096FF !important;
+}
+.light .ant-input-affix-wrapper-focused {
+  border-color: #1677FF !important;
+  box-shadow: 0 0 0 2px rgba(22, 119, 255, 0.06) !important;
+}
+.light .ant-input-prefix {
+  color: rgba(0, 0, 0, 0.25) !important;
+}
+.light .ant-select-selector {
+  background: #FFFFFF !important;
+  border-color: #D9D9D9 !important;
+  color: rgba(0, 0, 0, 0.88) !important;
+}
+.light .ant-select:hover .ant-select-selector {
+  border-color: #4096FF !important;
+}
+.light .ant-select-focused .ant-select-selector {
+  border-color: #1677FF !important;
+  box-shadow: 0 0 0 2px rgba(22, 119, 255, 0.06) !important;
+}
+.light .ant-select-dropdown {
+  background: #FFFFFF !important;
+  border: 1px solid #F0F0F0 !important;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.08) !important;
+}
+.light .ant-select-item {
+  color: rgba(0, 0, 0, 0.88) !important;
+}
+.light .ant-select-item-option-active {
+  background: #F5F5F5 !important;
+}
+.light .ant-select-item-option-selected {
+  background: rgba(22, 119, 255, 0.06) !important;
+}
+.light .ant-btn-default {
+  background: #FFFFFF !important;
+  border-color: #D9D9D9 !important;
+  color: rgba(0, 0, 0, 0.88) !important;
+}
+.light .ant-btn-default:hover {
+  border-color: #4096FF !important;
+  color: #4096FF !important;
+}
+.light .ant-btn-primary {
+  background: #1677FF !important;
+  border-color: #1677FF !important;
+  color: #FFFFFF !important;
+}
+.light .ant-btn-primary:hover {
+  background: #4096FF !important;
+  border-color: #4096FF !important;
+}
+.light .ant-progress-inner {
+  background: #F5F5F5 !important;
+}
+.light .ant-tag {
+  background: #FAFAFA !important;
+  border-color: #D9D9D9 !important;
+  color: rgba(0, 0, 0, 0.65) !important;
+}
+.light .ant-tag-processing {
+  background: rgba(22, 119, 255, 0.06) !important;
+  border-color: rgba(22, 119, 255, 0.2) !important;
+  color: #1677FF !important;
+}
+
+/* Dark 主题 Ant Design Tabs */
+.dark .ant-tabs-tab-active .ant-tabs-tab-btn {
+  color: var(--color-accent) !important;
+}
+.dark .ant-tabs-ink-bar {
+  background: var(--color-accent) !important;
+}
+
+/* ===== Dark 主题 Ant Design 组件适配 ===== */
+.dark .ant-modal-content {
+  background: #1F1F1F !important;
+  border: 1px solid #303030 !important;
+}
+.dark .ant-modal-header {
+  background: #1F1F1F !important;
+}
+.dark .ant-modal-title {
+  color: rgba(255, 255, 255, 0.88) !important;
+}
+.dark .ant-modal-close {
+  color: rgba(255, 255, 255, 0.45) !important;
+}
+.dark .ant-modal-body {
+  color: rgba(255, 255, 255, 0.88) !important;
+}
+.dark .ant-modal-confirm-title {
+  color: rgba(255, 255, 255, 0.88) !important;
+}
+.dark .ant-modal-confirm-content {
+  color: rgba(255, 255, 255, 0.65) !important;
+}
+.dark .ant-input {
+  background: #141414 !important;
+  border-color: #303030 !important;
+  color: rgba(255, 255, 255, 0.88) !important;
+}
+.dark .ant-input:hover {
+  border-color: #4096FF !important;
+}
+.dark .ant-input:focus,
+.dark .ant-input-focused {
+  border-color: #1677FF !important;
+  box-shadow: 0 0 0 2px rgba(22, 119, 255, 0.1) !important;
+}
+.dark .ant-input-affix-wrapper {
+  background: #141414 !important;
+  border-color: #303030 !important;
+}
+.dark .ant-input-affix-wrapper:hover {
+  border-color: #4096FF !important;
+}
+.dark .ant-input-affix-wrapper-focused {
+  border-color: #1677FF !important;
+  box-shadow: 0 0 0 2px rgba(22, 119, 255, 0.1) !important;
+}
+.dark .ant-input-prefix {
+  color: rgba(255, 255, 255, 0.25) !important;
+}
+.dark .ant-select-selector {
+  background: #141414 !important;
+  border-color: #303030 !important;
+  color: rgba(255, 255, 255, 0.88) !important;
+}
+.dark .ant-select:hover .ant-select-selector {
+  border-color: #4096FF !important;
+}
+.dark .ant-select-focused .ant-select-selector {
+  border-color: #1677FF !important;
+  box-shadow: 0 0 0 2px rgba(22, 119, 255, 0.1) !important;
+}
+.dark .ant-select-dropdown {
+  background: #1F1F1F !important;
+  border: 1px solid #303030 !important;
+}
+.dark .ant-select-item {
+  color: rgba(255, 255, 255, 0.88) !important;
+}
+.dark .ant-select-item-option-active {
+  background: #252525 !important;
+}
+.dark .ant-select-item-option-selected {
+  background: rgba(22, 119, 255, 0.15) !important;
+}
+.dark .ant-btn-default {
+  background: #1F1F1F !important;
+  border-color: #303030 !important;
+  color: rgba(255, 255, 255, 0.88) !important;
+}
+.dark .ant-btn-default:hover {
+  border-color: #4096FF !important;
+  color: #4096FF !important;
+}
+.dark .ant-btn-primary {
+  background: #1677FF !important;
+  border-color: #1677FF !important;
+  color: #FFFFFF !important;
+}
+.dark .ant-btn-primary:hover {
+  background: #4096FF !important;
+  border-color: #4096FF !important;
+}
+.dark .ant-btn-dangerous {
+  color: #FF4D4F !important;
+  border-color: #FF4D4F !important;
+}
+.dark .ant-btn-dangerous:hover {
+  color: #FF7875 !important;
+  border-color: #FF7875 !important;
+}
+.dark .ant-progress-inner {
+  background: #252525 !important;
+}
+.dark .ant-steps-item-title {
+  color: rgba(255, 255, 255, 0.65) !important;
+}
+.dark .ant-steps-item-finish .ant-steps-item-title {
+  color: rgba(255, 255, 255, 0.65) !important;
+}
+.dark .ant-steps-item-process .ant-steps-item-title {
+  color: rgba(255, 255, 255, 0.88) !important;
+}
+.dark .ant-steps-item-wait .ant-steps-item-title {
+  color: rgba(255, 255, 255, 0.25) !important;
+}
+.dark .ant-steps-item-description {
+  color: rgba(255, 255, 255, 0.45) !important;
+}
+
+/* 全局选中高亮色覆盖 — 让品牌色一致 */
+::selection {
+  background: rgba(22, 119, 255, 0.2);
+  color: inherit;
+}
+
+/* ===== 代码块样式 — 用于 JSON/代码渲染 ===== */
+.code-block-wrapper {
+  position: relative;
+  margin: 4px 0;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid var(--color-surface-700);
+  background: var(--color-surface-900);
+}
+.code-block-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 10px;
+  background: var(--color-surface-800);
+  border-bottom: 1px solid var(--color-surface-700);
+}
+.code-block-header span {
+  font-size: 10px;
+  color: var(--color-text-muted);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, monospace;
+}
+.code-block-content {
+  padding: 8px 12px;
+  overflow-x: auto;
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+  tab-size: 2;
+}
+.code-block-content .json-key {
+  color: #7DCFFF;
+}
+.code-block-content .json-string {
+  color: #9ECE6A;
+}
+.code-block-content .json-number {
+  color: #FF9E64;
+}
+.code-block-content .json-boolean {
+  color: #BB9AF7;
+}
+.code-block-content .json-null {
+  color: #737AA2;
+}
+.code-block-content .json-bracket {
+  color: var(--color-text-muted);
+}
+.light .code-block-content .json-key {
+  color: #0550AE;
+}
+.light .code-block-content .json-string {
+  color: #0A3069;
+}
+.light .code-block-content .json-number {
+  color: #CF222E;
+}
+.light .code-block-content .json-boolean {
+  color: #8250DF;
+}
+.light .code-block-content .json-null {
+  color: #6E7781;
+}
+.light .code-block-content .json-bracket {
+  color: rgba(0, 0, 0, 0.45);
+}
+
+/* ===== @ant-design/x ThoughtChain 样式覆盖 ===== */
+
+/* 暗色主题 */
+.dark .ant-thought-chain,
+:root .ant-thought-chain {
+  --antd-thought-chain-color-text: var(--color-text-primary);
+}
+
+.dark .ant-thought-chain .ant-thought-chain-item-header,
+:root .ant-thought-chain .ant-thought-chain-item-header {
+  color: var(--color-text-primary);
+}
+
+.dark .ant-thought-chain .ant-thought-chain-item-content,
+:root .ant-thought-chain .ant-thought-chain-item-content {
+  color: var(--color-text-secondary);
+}
+
+/* ThoughtChain 连接线 */
+.dark .ant-thought-chain .ant-thought-chain-item::before,
+:root .ant-thought-chain .ant-thought-chain-item::before {
+  border-color: var(--color-thought-chain-line) !important;
+}
+
+/* 浅色主题 */
+.light .ant-thought-chain .ant-thought-chain-item-header {
+  color: rgba(0, 0, 0, 0.88);
+}
+.light .ant-thought-chain .ant-thought-chain-item-content {
+  color: rgba(0, 0, 0, 0.65);
+}
+.light .ant-thought-chain .ant-thought-chain-item::before {
+  border-color: #E8E8E8 !important;
+}
+
+/* ===== @ant-design/x Bubble 样式覆盖 ===== */
+
+/* 在 ThoughtChain 内部的 Bubble 去掉默认 padding/margin */
+.ant-thought-chain .ant-bubble {
+  padding: 0;
+  margin: 0;
+}
+
+.ant-thought-chain .ant-bubble .ant-bubble-content {
+  background: transparent !important;
+  border: none !important;
+  padding: 0 !important;
+  box-shadow: none !important;
+}
+
+/* 暗色主题下 Bubble 文字颜色 */
+.dark .ant-bubble .ant-bubble-content,
+:root .ant-bubble .ant-bubble-content {
+  color: var(--color-text-secondary);
+}
+
+/* 浅色主题下 Bubble 文字颜色 */
+.light .ant-bubble .ant-bubble-content {
+  color: rgba(0, 0, 0, 0.65);
 }

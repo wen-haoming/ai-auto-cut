@@ -12,15 +12,19 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
       theme={{
         algorithm: theme.darkAlgorithm,
         token: {
-          colorPrimary: '#4A90D9',
+          colorPrimary: '#1677FF',
           colorBgBase: '#141414',
-          colorBgContainer: '#1D1D1D',
-          colorBgElevated: '#222222',
-          colorBorder: '#2A2A2A',
-          colorBorderSecondary: '#222222',
-          colorText: '#D9D9D9',
-          colorTextSecondary: '#999999',
-          colorTextTertiary: '#666666',
+          colorBgContainer: '#1F1F1F',
+          colorBgElevated: '#252525',
+          colorBorder: '#303030',
+          colorBorderSecondary: '#252525',
+          colorText: 'rgba(255, 255, 255, 0.88)',
+          colorTextSecondary: 'rgba(255, 255, 255, 0.65)',
+          colorTextTertiary: 'rgba(255, 255, 255, 0.45)',
+          colorSuccess: '#52C41A',
+          colorWarning: '#FAAD14',
+          colorError: '#FF4D4F',
+          colorInfo: '#1677FF',
           borderRadius: 3,
           fontSize: 12,
           fontFamily: '-apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", system-ui, sans-serif',
@@ -61,7 +65,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
             fontSize: 12
           },
           Progress: {
-            defaultColor: '#4A90D9'
+            defaultColor: '#1677FF'
           }
         }
       }}
