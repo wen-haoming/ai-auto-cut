@@ -2,7 +2,7 @@ import { useState, useCallback, useRef, useEffect } from 'react'
 import { Bubble, Welcome, Prompts, Sender } from '@ant-design/x'
 import type { BubbleProps } from '@ant-design/x'
 import { Sparkles, Scissors, Zap, FileText, Languages, Bot } from 'lucide-react'
-import { useTaskStore } from '../store/useTaskStore'
+import { useTaskStore } from '../../../store/useTaskStore'
 import type { ProcessMode } from '@shared/types/task'
 
 /** 内置提示词配置，对应四种处理模式 */
@@ -41,13 +41,13 @@ const PROMPT_ITEMS = [
 function generateModeReply(mode: ProcessMode): string {
   switch (mode) {
     case 'clip':
-      return '✅ 已选择 **AI 自动切片** 模式！\n\n我会智能识别视频中的精彩片段，为你输出多个短视频候选方案，每个片段都会附带评分和推荐理由。\n\n你可以继续选择其他功能，或者直接上传视频开始分析。'
+      return '已选择 **AI 自动切片** 模式！\n\n我会智能识别视频中的精彩片段，为你输出多个短视频候选方案，每个片段都会附带评分和推荐理由。\n\n你可以继续选择其他功能，或者直接上传视频开始分析。'
     case 'summary':
-      return '✅ 已选择 **精华版压缩** 模式！\n\n我会分析视频内容的信息密度，将长视频浓缩为精华版本，保留最核心的内容。\n\n你可以在开始分析后调整目标时长。'
+      return '已选择 **精华版压缩** 模式！\n\n我会分析视频内容的信息密度，将长视频浓缩为精华版本，保留最核心的内容。\n\n你可以在开始分析后调整目标时长。'
     case 'subtitle_cn':
-      return '✅ 已选择 **中文字幕** 模式！\n\n我会通过语音识别自动生成精准的中文字幕，支持后续手动微调编辑。'
+      return '已选择 **中文字幕** 模式！\n\n我会通过语音识别自动生成精准的中文字幕，支持后续手动微调编辑。'
     case 'subtitle_bilingual':
-      return '✅ 已选择 **中英双语字幕** 模式！\n\n我会先识别语音生成原始字幕，然后自动翻译为中英双语对照格式。'
+      return '已选择 **中英双语字幕** 模式！\n\n我会先识别语音生成原始字幕，然后自动翻译为中英双语对照格式。'
     default:
       return '好的，我已经记下了你的需求。'
   }
@@ -69,7 +69,7 @@ function generateFreeReply(text: string): string {
     return '你想要生成 **中文字幕** 吗？点击上方的「中文字幕」快捷指令即可开启。\n\n如果需要双语字幕，也可以选择「中英双语字幕」。'
   }
   if (lower.includes('帮助') || lower.includes('help') || lower.includes('怎么用')) {
-    return '我可以帮你处理视频，支持以下功能：\n\n✂️ **AI 自动切片** — 智能识别精彩片段\n⚡ **精华版压缩** — 长视频浓缩精华\n📝 **中文字幕** — 自动生成字幕\n🌐 **中英双语字幕** — 双语对照字幕\n\n点击上方的快捷指令即可选择功能，也可以直接告诉我你的需求！'
+    return '我可以帮你处理视频，支持以下功能：\n\n· **AI 自动切片** — 智能识别精彩片段\n· **精华版压缩** — 长视频浓缩精华\n· **中文字幕** — 自动生成字幕\n· **中英双语字幕** — 双语对照字幕\n\n点击上方的快捷指令即可选择功能，也可以直接告诉我你的需求！'
   }
   return '收到！我可以帮你进行以下视频处理：\n\n- ✂️ AI 自动切片\n- ⚡ 精华版压缩\n- 📝 中文字幕生成\n- 🌐 中英双语字幕\n\n请选择上方的快捷指令，或者告诉我你具体的需求。'
 }
@@ -150,7 +150,7 @@ export function AIChatPanel() {
         : `关闭「${promptItem.label}」功能`
       const aiText = isAdding
         ? generateModeReply(mode)
-        : `❌ 已关闭 **${promptItem.label}** 模式。\n\n当前已开启的功能：${
+        : `已关闭 **${promptItem.label}** 模式。\n\n当前已开启的功能：${
             modes.length > 0
               ? modes
                   .map((m) => {

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Drawer, Switch, Radio, Progress, message } from 'antd'
 import { Download, FolderOpen, Film, Captions, FileText, Zap, CheckCircle } from 'lucide-react'
-import { useTaskStore } from '../store/useTaskStore'
+import { useTaskStore } from '../../../store/useTaskStore'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const electronAPI = (window as any).electronAPI as any
@@ -103,7 +103,7 @@ export function ExportDrawer({ open, onClose }: ExportDrawerProps) {
             { icon: <Captions className="w-3 h-3 text-brand-blue" />, label: 'SRT 字幕', checked: exportSrt, onChange: setExportSrt },
             { icon: <FileText className="w-3 h-3 text-functional-warning" />, label: '文案脚本', checked: exportScript, onChange: setExportScript }
           ].map(({ icon, label, checked, onChange }) => (
-            <div key={label} className="flex items-center justify-between py-1 px-2 rounded-sm bg-surface-850">
+            <div key={label} className="flex items-center justify-between py-1 px-2 rounded-lg bg-surface-850/60">
               <div className="flex items-center gap-1.5">
                 {icon}
                 <span className="text-xs">{label}</span>
@@ -148,12 +148,12 @@ export function ExportDrawer({ open, onClose }: ExportDrawerProps) {
           <div className="space-y-1">
             <Progress
               percent={Math.round(exportProgress)}
-              strokeColor={exportDone ? '#52C41A' : '#1677FF'}
+              strokeColor={exportDone ? '#34C759' : '#29CCFF'}
               trailColor="var(--color-surface-700)"
               size="small"
             />
             <p className="text-2xs text-text-muted text-center">
-              {exportDone ? '✅ 导出完成' : `导出中 ${Math.round(exportProgress)}%`}
+              {exportDone ? '导出完成' : `导出中 ${Math.round(exportProgress)}%`}
             </p>
           </div>
         )}

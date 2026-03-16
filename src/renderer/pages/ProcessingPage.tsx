@@ -1,16 +1,15 @@
-import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import { useTaskStore } from '../store/useTaskStore'
-import { useProjectStore } from '../store/useProjectStore'
-import { useSettingsStore } from '../store/useSettingsStore'
+import { useProjectStore } from '../modules/filesystem'
+import { useSettingsStore } from '../modules/ai'
 import { Button, message, Progress, Tag, Steps } from 'antd'
-import { ThoughtChain, Bubble } from '@ant-design/x'
-import type { ThoughtChainItem } from '@ant-design/x'
 import {
   ArrowLeft, X, Film, AlertCircle, Clock,
   Upload, Music, FileText, Brain, Scissors, Zap, Languages,
-  Sparkles, Loader2, Wrench, CheckCircle2, XCircle
+  Sparkles, Loader2
 } from 'lucide-react'
 import { formatDuration, formatFileSize } from '@shared/utils/timecode'
+import { SplitPane } from '../components/SplitPane'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const electronAPI = (window as any).electronAPI as any
@@ -44,145 +43,42 @@ interface LogMsg {
 }
 
 // ============================================================
-// Markdown / JSON 渲染辅助
-// ============================================================
-
-/** 简单的 JSON 高亮渲染 */
-function highlightJSON(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"([^"]+)"(?=\s*:)/g, '<span class="json-key">"$1"</span>')
-    .replace(/:\s*"([^"]*?)"/g, ': <span class="json-string">"$1"</span>')
-    .replace(/:\s*(-?\d+\.?\d*)/g, ': <span class="json-number">$1</span>')
-    .replace(/:\s*(true|false)/g, ': <span class="json-boolean">$1</span>')
-    .replace(/:\s*(null)/g, ': <span class="json-null">$1</span>')
-    .replace(/([[\]{}])/g, '<span class="json-bracket">$1</span>')
-}
-
-/** 检测文本中是否包含 JSON 片段 */
-function detectAndRenderJSON(text: string): { hasJSON: boolean; before: string; json: string; after: string } {
-  const firstBrace = text.search(/[\[{]/)
-  if (firstBrace === -1) return { hasJSON: false, before: text, json: '', after: '' }
-
-  const openChar = text[firstBrace]
-  const closeChar = openChar === '{' ? '}' : ']'
-  let depth = 0
-  let lastClose = -1
-
-  for (let i = firstBrace; i < text.length; i++) {
-    if (text[i] === openChar) depth++
-    else if (text[i] === closeChar) {
-      depth--
-      if (depth === 0) { lastClose = i; break }
-    }
-  }
-
-  if (lastClose === -1) {
-    const jsonPart = text.slice(firstBrace)
-    if (jsonPart.length > 50 && (jsonPart.includes('"') && jsonPart.includes(':'))) {
-      return { hasJSON: true, before: text.slice(0, firstBrace), json: jsonPart, after: '' }
-    }
-    return { hasJSON: false, before: text, json: '', after: '' }
-  }
-
-  const jsonStr = text.slice(firstBrace, lastClose + 1)
-  if (jsonStr.length > 20 && jsonStr.includes(':')) {
-    return { hasJSON: true, before: text.slice(0, firstBrace), json: jsonStr, after: text.slice(lastClose + 1) }
-  }
-  return { hasJSON: false, before: text, json: '', after: '' }
-}
-
-// ============================================================
-// 工具调用渲染组件
-// ============================================================
-
-/** 工具调用条目 */
-function ToolCallItem({ name, status, detail }: { name: string; status: 'start' | 'end' | 'error'; detail?: string }) {
-  return (
-    <div className="flex items-center gap-2 py-1 px-2 rounded-md bg-surface-750/50 my-1">
-      <div className="shrink-0">
-        {status === 'start' && <Loader2 className="w-3 h-3 text-brand-blue animate-spin" />}
-        {status === 'end' && <CheckCircle2 className="w-3 h-3 text-functional-success" />}
-        {status === 'error' && <XCircle className="w-3 h-3 text-functional-error" />}
-      </div>
-      <Wrench className="w-3 h-3 text-text-dim shrink-0" />
-      <span className="text-2xs font-medium text-text-secondary">{name}</span>
-      {detail && <span className="text-2xs text-text-dim ml-auto truncate max-w-[150px]">{detail}</span>}
-    </div>
-  )
-}
-
-/** LLM 流式输出 Bubble 渲染 */
-function LLMStreamBubble({ text, isStreaming }: { text: string; isStreaming: boolean }) {
-  const { hasJSON, before, json, after } = detectAndRenderJSON(text)
-
-  if (!hasJSON) {
-    return (
-      <div className="text-xs text-text-secondary leading-relaxed whitespace-pre-wrap break-words">
-        {text}
-        {isStreaming && <span className="inline-block w-1.5 h-3 bg-brand-blue ml-0.5 animate-blink-cursor" />}
-      </div>
-    )
-  }
-
-  let formattedJSON = json
-  try {
-    const parsed = JSON.parse(json)
-    formattedJSON = JSON.stringify(parsed, null, 2)
-  } catch {
-    // 保持原样
-  }
-
-  return (
-    <div className="space-y-1.5">
-      {before.trim() && (
-        <p className="text-xs text-text-secondary leading-relaxed whitespace-pre-wrap break-words">
-          {before.trim()}
-        </p>
-      )}
-      <div className="code-block-wrapper">
-        <div className="code-block-header"><span>JSON</span></div>
-        <div className="code-block-content" dangerouslySetInnerHTML={{ __html: highlightJSON(formattedJSON) }} />
-      </div>
-      {after.trim() && (
-        <p className="text-xs text-text-secondary leading-relaxed whitespace-pre-wrap break-words">
-          {after.trim()}
-        </p>
-      )}
-      {isStreaming && <span className="inline-block w-1.5 h-3 bg-brand-blue ml-0.5 animate-blink-cursor" />}
-    </div>
-  )
-}
-
-// ============================================================
 // 主组件
 // ============================================================
 
 export function ProcessingPage() {
-  const { currentTask, setCurrentPage, updateTask, addTaskToHistory } = useTaskStore()
-  const { addChildToVideo, projectFiles } = useProjectStore()
+  const { currentTask, setCurrentPage, updateTask, addTaskToHistory, setRunningTask, removeRunningTask } = useTaskStore()
+const { addChildToVideo, clearVideoChildren, projectFiles } = useProjectStore()
   const { settings } = useSettingsStore()
 
   const [logMessages, setLogMessages] = useState<LogMsg[]>([])
-  const [streamingText, setStreamingText] = useState<string | undefined>(undefined)
   const [analyzing, setAnalyzing] = useState(false)
   const [currentStageIndex, setCurrentStageIndex] = useState(-1)
   const [elapsedTime, setElapsedTime] = useState(0)
   const [stageProgress, setStageProgress] = useState(0)
+  const [streamingText, setStreamingText] = useState<string>('')
+  const aiLogScrollRef = useRef<HTMLDivElement>(null)
   const startTimeRef = useRef<number>(Date.now())
   const timerRef = useRef<ReturnType<typeof setInterval>>()
   const startedRef = useRef(false)
   const finishedRef = useRef(false)
   const treeBuiltRef = useRef(false)
-  const scrollRef = useRef<HTMLDivElement>(null)
 
   const msgIdRef = useRef(0)
   const genMsgId = () => `msg-${++msgIdRef.current}`
   const currentStageIndexRef = useRef(-1)
+  const logMessagesRef = useRef<LogMsg[]>([])
 
   const addLogMessage = useCallback((content: string, extra?: Partial<LogMsg>) => {
+    // 去重：相同内容 + 相同 stageIndex 且时间差 < 500ms 视为重复
+    const prev = logMessagesRef.current
+    if (prev.length > 0) {
+      const last = prev[prev.length - 1]
+      if (last.content === content && last.stageIndex === currentStageIndexRef.current && Date.now() - last.timestamp < 500) {
+        return last.id
+      }
+    }
+
     const msg: LogMsg = {
       id: genMsgId(),
       content,
@@ -190,20 +86,13 @@ export function ProcessingPage() {
       stageIndex: currentStageIndexRef.current,
       ...extra
     }
-    setLogMessages((prev) => [...prev, msg])
+    setLogMessages((prev) => {
+      const next = [...prev, msg]
+      logMessagesRef.current = next
+      return next
+    })
     return msg.id
   }, [])
-
-  // 自动滚动到底部
-  useEffect(() => {
-    if (scrollRef.current) {
-      requestAnimationFrame(() => {
-        if (scrollRef.current) {
-          scrollRef.current.scrollTop = scrollRef.current.scrollHeight
-        }
-      })
-    }
-  }, [logMessages.length, streamingText])
 
   // 计时器
   useEffect(() => {
@@ -218,12 +107,35 @@ export function ProcessingPage() {
     }
   }, [analyzing])
 
+  // AI 日志自动滚动到底部
+  useEffect(() => {
+    if (aiLogScrollRef.current) {
+      requestAnimationFrame(() => {
+        aiLogScrollRef.current!.scrollTop = aiLogScrollRef.current!.scrollHeight
+      })
+    }
+  }, [logMessages.length, streamingText])
+
   // 监听 IPC 进度 & 启动任务
   useEffect(() => {
     if (!currentTask) return
 
+    console.log('[ProcessingPage] useEffect triggered for task:', currentTask.id, 'status:', currentTask.status)
+
+    // 每次 task id 变化时重置所有状态，确保重新分析能正确启动
+    startedRef.current = false
+    finishedRef.current = false
+    treeBuiltRef.current = false
+    currentStageIndexRef.current = -1
+    msgIdRef.current = 0
+    logMessagesRef.current = []
+    setLogMessages([])
+    setCurrentStageIndex(-1)
+    setStageProgress(0)
+    setElapsedTime(0)
+
     if (!electronAPI) {
-      addLogMessage('❌ Electron API 不可用，请确保在 Electron 环境中运行。', { isError: true })
+      addLogMessage('Electron API 不可用，请确保在 Electron 环境中运行。', { isError: true })
       return
     }
 
@@ -240,14 +152,36 @@ export function ProcessingPage() {
       if (progress.stage === 'ready' && !finishedRef.current) {
         finishedRef.current = true
         setAnalyzing(false)
-        setStreamingText(undefined)
-        addLogMessage('🎉 AI Agent 分析全部完成！正在导出视频切片...')
+        addLogMessage('AI Agent 分析全部完成！正在导出视频切片...')
       }
     }
 
     const finishWithTask = (task: any) => {
       if (!task || treeBuiltRef.current) return
       treeBuiltRef.current = true
+
+      // 从 runningTasks Map 中移除（任务已完成）
+      if (task.id) removeRunningTask(task.id)
+
+      // 检测 AI 分析是否完全降级
+      if (task.aiDegraded) {
+        addLogMessage('🚨 AI 分析完全失败！生成的切片为降级结果（整个视频作为单一片段），请检查 API Key 和网络连接后重新分析。', { isError: true })
+        message.warning({
+          content: 'AI 分析失败：所有切片步骤均降级，请在设置中检查 API Key 是否有效',
+          duration: 8
+        })
+      }
+
+      // 将分析日志保存到 task，以便在 ResultsPage 中展示
+      task.aiLogs = logMessagesRef.current.map((msg) => ({
+        id: msg.id,
+        content: msg.content,
+        timestamp: msg.timestamp,
+        stageIndex: msg.stageIndex,
+        ...(msg.isAgentStep && { isAgentStep: msg.isAgentStep, agentStep: msg.agentStep, agentStepTitle: msg.agentStepTitle }),
+        ...(msg.isError && { isError: msg.isError }),
+        ...(msg.isToolCall && { isToolCall: msg.isToolCall, toolName: msg.toolName, toolStatus: msg.toolStatus, toolDetail: msg.toolDetail })
+      }))
 
       updateTask(task)
       addTaskToHistory(task)
@@ -258,15 +192,14 @@ export function ProcessingPage() {
         )
         if (videoNode) {
           const now = Date.now()
-          const timeStr = new Date(now).toLocaleString('zh-CN', {
-            month: '2-digit', day: '2-digit',
-            hour: '2-digit', minute: '2-digit'
-          })
-          const folderChildren: any[] = []
 
+          // 重新分析时先清除视频的旧子节点，避免重复
+          clearVideoChildren(videoNode.id)
+
+          // 直接将切片/精华版/转写文本添加为视频的子节点
           if (task.result.clips) {
             task.result.clips.forEach((clip: any) => {
-              folderChildren.push({
+              addChildToVideo(videoNode.id, {
                 id: `clip-${clip.id}`,
                 name: clip.title,
                 type: 'clip',
@@ -286,7 +219,7 @@ export function ProcessingPage() {
             )
             const firstSeg = task.result.summary[0]
             const lastSeg = task.result.summary[task.result.summary.length - 1]
-            folderChildren.push({
+            addChildToVideo(videoNode.id, {
               id: `summary-${task.id}`,
               name: `精华版 (${Math.round(totalDuration / 60)}分钟)`,
               type: 'summary',
@@ -299,7 +232,7 @@ export function ProcessingPage() {
             })
           }
           if (task.transcriptPaths?.txt) {
-            folderChildren.push({
+            addChildToVideo(videoNode.id, {
               id: `transcript-${task.id}`,
               name: '转写文本',
               type: 'subtitle',
@@ -308,20 +241,10 @@ export function ProcessingPage() {
               createdAt: now
             })
           }
-
-          addChildToVideo(videoNode.id, {
-            id: `folder-${task.id}`,
-            name: timeStr,
-            type: 'folder',
-            path: task.outputDir || '',
-            children: folderChildren,
-            status: 'done',
-            createdAt: now
-          })
         }
       }
 
-      addLogMessage('📂 视频切片导出完成！即将跳转到结果页面...')
+      addLogMessage('视频切片导出完成！即将跳转到结果页面...')
       setTimeout(() => setCurrentPage('results'), 1500)
     }
 
@@ -330,7 +253,7 @@ export function ProcessingPage() {
       if (taskId !== currentTask.id) return
       handleProgressUpdate(progress)
       if (progress.stageProgress >= 100 && progress.stageIndex < ANALYSIS_STAGES.length) {
-        addLogMessage(`✅ ${ANALYSIS_STAGES[progress.stageIndex]?.title || '阶段'} — ${progress.message}`)
+        addLogMessage(`${ANALYSIS_STAGES[progress.stageIndex]?.title || '阶段'} — ${progress.message}`)
       }
     })
 
@@ -347,9 +270,8 @@ export function ProcessingPage() {
     if (electronAPI.onTaskError) {
       unsubError = electronAPI.onTaskError((taskId: string, errorMsg: string) => {
         if (taskId !== currentTask.id) return
-        addLogMessage(`❌ ${errorMsg}`, { isError: true })
+        addLogMessage(`${errorMsg}`, { isError: true })
         setAnalyzing(false)
-        setStreamingText(undefined)
       })
     }
 
@@ -373,6 +295,7 @@ export function ProcessingPage() {
         // 解析 Agent Step
         const stepMatch = msg.match(/Agent Step (\d)\/\d:\s*(.+?)(?:\*\*)?$/)
         if (stepMatch) {
+          setStreamingText('') // 新步骤开始，清空上一步的流式文本
           addLogMessage(msg, {
             isAgentStep: true,
             agentStep: parseInt(stepMatch[1]),
@@ -384,9 +307,10 @@ export function ProcessingPage() {
       })
     }
 
-    let unsubStream: (() => void) | undefined
+    // 监听 AI 流式文本（实时 token）
+    let unsubLogStream: (() => void) | undefined
     if (electronAPI.onTaskLogStream) {
-      unsubStream = electronAPI.onTaskLogStream((taskId: string, _chunk: string, fullText: string) => {
+      unsubLogStream = electronAPI.onTaskLogStream((taskId: string, _chunk: string, fullText: string) => {
         if (taskId !== currentTask.id) return
         setStreamingText(fullText)
       })
@@ -395,21 +319,31 @@ export function ProcessingPage() {
     // 启动任务
     if (!startedRef.current) {
       startedRef.current = true
-      addLogMessage('🤖 AI Agent 开始处理视频，依次执行：语义分析 → 智能切片 → 精华编排 → 字幕生成')
+      console.log('[ProcessingPage] Starting task:', currentTask.id, 'status:', currentTask.status)
+      addLogMessage('AI Agent 开始处理视频，依次执行：语义分析 → 智能切片 → 精华编排 → 字幕生成')
+
+      // 注册到 runningTasks Map，让后台追踪
+      setRunningTask(currentTask)
 
       const startPipeline = async () => {
         try {
           if (electronAPI.syncSettings) {
+            console.log('[ProcessingPage] Syncing settings before start...')
             await electronAPI.syncSettings(settings)
           }
-          await electronAPI.startTask(currentTask.id)
-          addLogMessage('🚀 任务已提交到 Agent 处理引擎')
+          console.log('[ProcessingPage] Calling startTask:', currentTask.id)
+          const result = await electronAPI.startTask(currentTask.id)
+          console.log('[ProcessingPage] startTask returned:', result?.id, result?.status)
+          addLogMessage('任务已提交到 Agent 处理引擎')
         } catch (err: any) {
-          addLogMessage(`❌ 启动失败: ${err.message}`, { isError: true })
+          console.error('[ProcessingPage] startTask FAILED:', err)
+          addLogMessage(`启动失败: ${err.message}`, { isError: true })
           setAnalyzing(false)
         }
       }
       startPipeline()
+    } else {
+      console.warn('[ProcessingPage] Task already started, skipping. startedRef:', startedRef.current)
     }
 
     // 轮询后备
@@ -421,9 +355,10 @@ export function ProcessingPage() {
         if (!task || !task.progress) return
         handleProgressUpdate(task.progress)
         if (task.progress.stage === 'ready' && task.result && !treeBuiltRef.current) {
+          // 放宽条件：只要有 result 就触发跳转，不必等文件全部导出
           const hasFiles = task.result.clips?.some((c: any) => c.filePath) || false
-          if (hasFiles || task.status === 'review' || task.status === 'exported') {
-            console.log('[ProcessingPage] Poll fallback: building tree...')
+          if (hasFiles || task.status === 'review' || task.status === 'exported' || task.status === 'running') {
+            console.log('[ProcessingPage] Poll fallback: building tree... status:', task.status, 'hasFiles:', hasFiles)
             finishWithTask(task)
           }
         }
@@ -437,7 +372,7 @@ export function ProcessingPage() {
       if (unsubComplete) unsubComplete()
       if (unsubError) unsubError()
       if (unsubLog) unsubLog()
-      if (unsubStream) unsubStream()
+      if (unsubLogStream) unsubLogStream()
       clearInterval(pollIntervalRef)
     }
   }, [currentTask?.id])
@@ -445,215 +380,28 @@ export function ProcessingPage() {
   const handleCancel = async () => {
     if (currentTask && electronAPI) {
       await electronAPI.cancelTask(currentTask.id)
+      removeRunningTask(currentTask.id)
     }
     updateTask({ status: 'cancelled' })
     setCurrentPage('import')
     message.info('任务已取消')
   }
 
-  // ============================================================
-  // 将日志消息组织为 ThoughtChain items
-  // ============================================================
-  const thoughtChainItems = useMemo((): ThoughtChainItem[] => {
-    const items: ThoughtChainItem[] = []
-
-    // 按 Agent Step 分组
-    type StepGroup = {
-      step: number
-      title: string
-      logs: LogMsg[]
-      toolCalls: LogMsg[]
-      hasError: boolean
-      isActive: boolean
-    }
-
-    const steps: StepGroup[] = []
-    let currentStep: StepGroup | null = null
-    const preLogs: LogMsg[] = [] // Agent Step 之前的日志
-
-    for (const log of logMessages) {
-      if (log.isAgentStep && log.agentStep) {
-        // 新的 Agent Step 开始
-        currentStep = {
-          step: log.agentStep,
-          title: log.agentStepTitle || `步骤 ${log.agentStep}`,
-          logs: [],
-          toolCalls: [],
-          hasError: false,
-          isActive: false
-        }
-        steps.push(currentStep)
-      } else if (currentStep) {
-        if (log.isToolCall) {
-          currentStep.toolCalls.push(log)
-        } else {
-          currentStep.logs.push(log)
-          if (log.isError) currentStep.hasError = true
-        }
-      } else {
-        preLogs.push(log)
-      }
-    }
-
-    // 标记最后一个 step 为 active
-    if (steps.length > 0 && analyzing) {
-      steps[steps.length - 1].isActive = true
-    }
-
-    // 预处理日志（Agent 之前的系统消息）
-    if (preLogs.length > 0) {
-      items.push({
-        key: 'init',
-        title: (
-          <span className="text-xs font-medium text-text-primary">
-            🤖 Agent 初始化
-          </span>
-        ),
-        status: steps.length > 0 ? 'success' : (analyzing ? 'pending' : 'success'),
-        icon: steps.length > 0
-          ? <CheckCircle2 className="w-4 h-4 text-functional-success" />
-          : (analyzing ? <Loader2 className="w-4 h-4 text-brand-blue animate-spin" /> : <CheckCircle2 className="w-4 h-4 text-functional-success" />),
-        content: (
-          <div className="space-y-0.5 mt-1">
-            {preLogs.map((log) => (
-              <div key={log.id} className="text-2xs text-text-muted leading-relaxed">
-                {log.isError ? (
-                  <span className="text-functional-error">{log.content}</span>
-                ) : (
-                  log.content
-                )}
-              </div>
-            ))}
-          </div>
-        )
-      })
-    }
-
-    // Agent Steps
-    for (const sg of steps) {
-      const isLast = sg === steps[steps.length - 1]
-      const isCompleted = !sg.isActive || !analyzing
-      const hasStreamingInThisStep = isLast && analyzing && streamingText !== undefined
-
-      // 工具调用对 — 合并 start/end
-      const toolPairs: { name: string; status: 'start' | 'end' | 'error'; detail?: string }[] = []
-      const toolMap = new Map<string, { startDetail?: string; endDetail?: string; status: 'start' | 'end' | 'error' }>()
-
-      for (const tc of sg.toolCalls) {
-        const name = tc.toolName || ''
-        const existing = toolMap.get(name)
-        if (tc.toolStatus === 'start') {
-          toolMap.set(name, { startDetail: tc.toolDetail, status: 'start' })
-        } else if (tc.toolStatus === 'end') {
-          if (existing) {
-            existing.status = 'end'
-            existing.endDetail = tc.toolDetail
-          } else {
-            toolMap.set(name, { endDetail: tc.toolDetail, status: 'end' })
-          }
-        } else if (tc.toolStatus === 'error') {
-          if (existing) {
-            existing.status = 'error'
-          } else {
-            toolMap.set(name, { status: 'error' })
-          }
-        }
-      }
-
-      toolMap.forEach((val, name) => {
-        toolPairs.push({
-          name,
-          status: val.status,
-          detail: val.status === 'end' ? val.endDetail : val.startDetail
-        })
-      })
-
-      // 确定状态
-      let status: ThoughtChainItem['status'] = 'pending'
-      if (sg.hasError) {
-        status = 'error'
-      } else if (isCompleted) {
-        status = 'success'
-      }
-
-      // 图标
-      let icon: React.ReactNode
-      if (sg.hasError) {
-        icon = <XCircle className="w-4 h-4 text-functional-error" />
-      } else if (isCompleted) {
-        icon = <CheckCircle2 className="w-4 h-4 text-functional-success" />
-      } else {
-        icon = <Loader2 className="w-4 h-4 text-brand-blue animate-spin" />
-      }
-
-      items.push({
-        key: `step-${sg.step}`,
-        title: (
-          <div className="flex items-center gap-2">
-            <Tag
-              color="blue"
-              className="m-0"
-              style={{ fontSize: 10, lineHeight: '16px', padding: '0 6px' }}
-            >
-              Step {sg.step}
-            </Tag>
-            <span className="text-xs font-medium text-text-primary">
-              {sg.title}
-            </span>
-          </div>
-        ),
-        status,
-        icon,
-        description: sg.isActive && analyzing ? (
-          <span className="text-2xs text-brand-blue">执行中...</span>
-        ) : undefined,
-        content: (
-          <div className="space-y-1 mt-1">
-            {/* 工具调用列表 */}
-            {toolPairs.map((tp, i) => (
-              <ToolCallItem key={`tool-${i}`} name={tp.name} status={tp.status} detail={tp.detail} />
-            ))}
-
-            {/* 普通日志 */}
-            {sg.logs.filter(l => !l.content.includes('━━━')).map((log) => (
-              <div key={log.id} className="text-2xs leading-relaxed pl-1">
-                {log.isError ? (
-                  <span className="text-functional-error">{log.content}</span>
-                ) : (
-                  <span className="text-text-muted">{log.content}</span>
-                )}
-              </div>
-            ))}
-
-            {/* LLM 流式输出（仅当前活跃步骤） */}
-            {hasStreamingInThisStep && streamingText && (
-              <div className="mt-2 rounded-lg overflow-hidden border border-surface-700 bg-surface-800">
-                <div className="flex items-center gap-1.5 px-3 py-1.5 border-b border-surface-700 bg-surface-750">
-                  <Loader2 className="w-3 h-3 text-brand-blue animate-spin" />
-                  <span className="text-2xs text-brand-blue font-medium">LLM 推理中</span>
-                </div>
-                <div className="px-3 py-2 max-h-[300px] overflow-y-auto">
-                  <Bubble
-                    content={streamingText.length > 2000 ? '...' + streamingText.slice(-2000) : streamingText}
-                    variant="borderless"
-                    messageRender={(content) => (
-                      <LLMStreamBubble text={content as string} isStreaming={true} />
-                    )}
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-        )
-      })
-    }
-
-    return items
-  }, [logMessages, streamingText, analyzing])
-
   if (!currentTask) {
-    setCurrentPage('import')
-    return null
+    return (
+      <div className="h-full flex items-center justify-center bg-surface-850 rounded-lg">
+        <div className="text-center">
+          <Film className="w-8 h-8 text-text-dim mx-auto mb-3 opacity-40" />
+          <p className="text-sm text-text-muted">任务数据加载中...</p>
+          <button
+            onClick={() => setCurrentPage('import')}
+            className="mt-3 text-xs text-brand-blue hover:underline cursor-pointer bg-transparent border-none"
+          >
+            返回导入
+          </button>
+        </div>
+      </div>
+    )
   }
 
   const { videoMeta } = currentTask
@@ -670,105 +418,72 @@ export function ProcessingPage() {
   const currentStage = currentStageIndex >= 0 ? ANALYSIS_STAGES[currentStageIndex] : null
 
   return (
-    <div className="flex h-full">
-      {/* 左侧：进度面板 */}
-      <div className="flex-1 flex flex-col overflow-hidden bg-surface-900">
-        {/* 顶部操作栏 */}
-        <div className="flex items-center justify-between px-5 py-3 border-b border-surface-700 shrink-0">
-          <button
-            onClick={() => setCurrentPage('import')}
-            className="flex items-center gap-2 text-sm text-text-muted hover:text-text-primary cursor-pointer bg-transparent border-none transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            返回
-          </button>
-          <div className="flex items-center gap-3">
-            {analyzing && (
-              <Tag color="processing" className="text-xs m-0">
-                Agent 分析中
-              </Tag>
-            )}
-            <Button
-              type="text"
-              danger
-              size="small"
-              icon={<X className="w-4 h-4" />}
-              onClick={handleCancel}
-            >
-              取消
-            </Button>
-          </div>
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-5 space-y-5">
-          {/* API Key 警告 */}
-          {!settings.llm.apiKey.trim() && (
-            <div className="flex items-center gap-3 px-4 py-3 rounded-lg bg-functional-warning/6 border border-functional-warning/15">
-              <AlertCircle className="w-4 h-4 text-functional-warning shrink-0" />
-              <span className="text-sm text-functional-warning">
-                未配置 API Key — 请在设置中配置 MiniMax API Key 以启用 AI 分析
+    <SplitPane
+      direction="horizontal"
+      defaultSize={420}
+      minSize={280}
+      maxSize={600}
+      gutterSize={7}
+      reversed
+      className="h-full bg-surface-900"
+      first={
+        /* 右侧：AI Agent 面板（常驻） */
+        <div className="h-full flex flex-col bg-surface-850 rounded-lg">
+          {/* 面板头部 */}
+          <div className="flex items-center justify-between px-4 h-10 border-b border-[#2a2a2a] shrink-0">
+            <div className="flex items-center gap-2">
+              <div className="w-6 h-6 rounded-md bg-brand-gradient flex items-center justify-center">
+                <Sparkles className="w-3 h-3 text-white" />
+              </div>
+              <span className="text-xs font-medium text-text-primary">AI Agent</span>
+              <span className="text-2xs text-text-dim">
+                {analyzing ? '分析中...' : '完成'}
               </span>
+            </div>
+            {analyzing && (
+              <div className="flex items-center gap-1.5">
+                <Loader2 className="w-3.5 h-3.5 text-brand-blue animate-spin" />
+                <span className="text-2xs text-brand-blue">Thinking</span>
+              </div>
+            )}
+          </div>
+
+          {/* 当前阶段标题 */}
+          {currentStage && (
+            <div className="px-4 py-2.5 border-b border-[#2a2a2a] shrink-0 bg-surface-800/50">
+              <div className="flex items-center gap-2">
+                {analyzing ? (
+                  <Loader2 className="w-3.5 h-3.5 text-brand-blue animate-spin shrink-0" />
+                ) : (
+                  <div className="w-3.5 h-3.5 rounded-full bg-functional-success flex items-center justify-center shrink-0">
+                    <svg className="w-2 h-2 text-white" viewBox="0 0 12 12" fill="none"><path d="M10 3L4.5 8.5L2 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
+                  </div>
+                )}
+                <span className="text-xs font-medium text-text-primary">{currentStage.title}</span>
+                <span className="text-2xs text-text-dim ml-auto">
+                  {currentStageIndex + 1}/{ANALYSIS_STAGES.length}
+                </span>
+              </div>
+              <p className="text-2xs text-text-muted mt-1 ml-5.5">{currentStage.description}</p>
             </div>
           )}
 
-          {/* 视频信息卡片 */}
-          <div className="rounded-lg p-4 flex items-center gap-4 bg-surface-800 border border-surface-700">
-            <div className="w-16 h-10 rounded-md flex items-center justify-center bg-surface-750 border border-surface-650">
-              <Film className="w-5 h-5 text-text-muted" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium text-text-primary truncate">{videoMeta.fileName}</p>
-              <div className="flex items-center gap-4 mt-1">
-                <span className="text-xs text-text-muted">{formatDuration(videoMeta.duration)}</span>
-                <span className="text-xs text-text-muted">{videoMeta.width}×{videoMeta.height}</span>
-                <span className="text-xs text-text-muted">{formatFileSize(videoMeta.fileSize)}</span>
-              </div>
-            </div>
-            {analyzing && (
-              <div className="text-right shrink-0">
-                <div className="flex items-center gap-1.5 text-xs text-text-muted">
-                  <Clock className="w-3.5 h-3.5" />
-                  {formatElapsed(elapsedTime)}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* 总进度条 */}
-          <div className="rounded-lg p-4 bg-surface-800 border border-surface-700">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-sm font-medium text-text-primary">Agent 总体进度</span>
-              <span className="text-sm font-medium text-brand-blue">{analyzing ? `${overallProgress}%` : '100%'}</span>
-            </div>
-            <Progress
-              percent={analyzing ? overallProgress : 100}
-              showInfo={false}
-              strokeColor={{
-                '0%': '#1677FF',
-                '100%': '#7B61FF'
-              }}
-              trailColor="var(--color-surface-700)"
-              size={['100%', 6]}
-            />
-            <p className="text-xs text-text-muted mt-2">
-              {analyzing
-                ? `${currentStageIndex + 1}/${ANALYSIS_STAGES.length} — ${ANALYSIS_STAGES[currentStageIndex]?.title || '准备中'}`
-                : '分析完成'
-              }
-            </p>
-          </div>
-
-          {/* 阶段步骤条 — 使用 Ant Design Steps */}
-          <div className="rounded-lg p-4 bg-surface-800 border border-surface-700">
-            <h4 className="text-sm font-medium text-text-primary mb-4">处理阶段</h4>
+          {/* Agent 步骤时间线（简洁） */}
+          <div className="px-4 py-3 shrink-0 border-b border-[#2a2a2a]">
             <Steps
               direction="vertical"
               size="small"
-              current={currentStageIndex}
+              current={currentStageIndex >= 3 ? currentStageIndex - 3 : -1}
               status={analyzing ? 'process' : 'finish'}
-              items={ANALYSIS_STAGES.map((stage, idx) => {
-                const isCompleted = idx < currentStageIndex || (!analyzing && currentStageIndex >= 0)
-                const isCurrent = idx === currentStageIndex && analyzing
+              items={[
+                { key: 'step1', title: '语义理解与内容大纲', description: 'Agent Step 1' },
+                { key: 'step2', title: '智能切片生成', description: 'Agent Step 2' },
+                { key: 'step3', title: '精华版编排', description: 'Agent Step 3' },
+                { key: 'step4', title: '字幕生成', description: 'Agent Step 4' }
+              ].map((step, idx) => {
+                const agentStageBase = 3 // Agent steps 从第 4 个阶段开始 (index 3)
+                const isCompleted = (currentStageIndex > agentStageBase + idx) || (!analyzing && currentStageIndex >= agentStageBase)
+                const isCurrent = currentStageIndex === agentStageBase + idx && analyzing
 
                 return {
                   title: (
@@ -776,14 +491,17 @@ export function ProcessingPage() {
                       isCurrent ? 'text-text-primary font-medium' :
                       isCompleted ? 'text-text-secondary' : 'text-text-dim'
                     }`}>
-                      {stage.title}
+                      {step.title}
                     </span>
                   ),
-                  description: isCurrent ? (
-                    <span className="text-2xs text-brand-blue">{stage.description}</span>
-                  ) : isCompleted ? (
-                    <span className="text-2xs text-functional-success">完成</span>
-                  ) : undefined,
+                  description: (
+                    <span className={`text-2xs ${
+                      isCurrent ? 'text-brand-blue' :
+                      isCompleted ? 'text-functional-success' : 'text-text-dim'
+                    }`}>
+                      {isCompleted ? '完成' : isCurrent ? '执行中...' : step.description}
+                    </span>
+                  ),
                   icon: isCurrent ? (
                     <Loader2 className="w-3.5 h-3.5 text-brand-blue animate-spin" />
                   ) : undefined,
@@ -792,69 +510,178 @@ export function ProcessingPage() {
               })}
             />
           </div>
-        </div>
-      </div>
 
-      {/* 右侧：AI Agent ThoughtChain 面板 */}
-      <div className="w-[420px] border-l border-surface-700 flex flex-col bg-surface-850">
-        {/* 面板头部 */}
-        <div className="flex items-center justify-between px-4 h-10 border-b border-surface-700 shrink-0">
-          <div className="flex items-center gap-2">
-            <div className="w-6 h-6 rounded-md bg-brand-gradient flex items-center justify-center">
-              <Sparkles className="w-3 h-3 text-white" />
-            </div>
-            <span className="text-xs font-medium text-text-primary">AI Agent</span>
-            <span className="text-2xs text-text-dim">
-              {analyzing ? '分析中...' : '完成'}
-            </span>
+          {/* AI 分析实时日志 */}
+          <div ref={aiLogScrollRef} className="flex-1 overflow-y-auto px-4 py-3 space-y-1">
+            {logMessages.filter(m => m.stageIndex >= 3 || m.isAgentStep).length === 0 && !streamingText && (
+              <div className="flex flex-col items-center justify-center py-8 text-text-dim">
+                <p className="text-2xs">等待 AI 分析开始...</p>
+              </div>
+            )}
+
+            {logMessages
+              .filter(m => m.stageIndex >= 3 || m.isAgentStep || m.isToolCall)
+              .map((msg) => (
+                <div
+                  key={msg.id}
+                  className={`text-2xs leading-relaxed ${
+                    msg.isError ? 'text-functional-error' :
+                    msg.isAgentStep ? 'text-brand-blue font-medium' :
+                    msg.isToolCall ? 'text-text-dim' :
+                    'text-text-muted'
+                  }`}
+                >
+                  {msg.isToolCall ? (
+                    <span>
+                      {msg.toolStatus === 'start' ? '🔧' : msg.toolStatus === 'end' ? '✅' : '❌'}
+                      {' '}{msg.toolName}{msg.toolDetail ? ` · ${msg.toolDetail}` : ''}
+                    </span>
+                  ) : (
+                    <span>{msg.content.replace(/\*\*/g, '').replace(/[🤖⚡📝🎬🔧✅❌🎯📊🔍💡]/g, '').trim()}</span>
+                  )}
+                </div>
+              ))
+            }
+
+            {/* 流式文本输出 */}
+            {streamingText && analyzing && (
+              <div className="mt-2 p-2.5 rounded-md bg-surface-800/60 border border-[#2a2a2a]">
+                <pre className="text-2xs text-text-secondary whitespace-pre-wrap break-words leading-relaxed font-sans m-0 max-h-48 overflow-y-auto">
+                  {streamingText.length > 500
+                    ? '...' + streamingText.slice(-500)
+                    : streamingText}
+                  <span className="inline-block w-1 h-3 bg-brand-blue ml-0.5 animate-pulse" />
+                </pre>
+              </div>
+            )}
           </div>
-          {analyzing && (
-            <div className="flex items-center gap-1.5">
-              <Loader2 className="w-3.5 h-3.5 text-brand-blue animate-spin" />
-              <span className="text-2xs text-brand-blue">Thinking</span>
-            </div>
-          )}
         </div>
+      }
+      second={
+        /* 左侧：进度面板 */
+        <div className="h-full flex flex-col overflow-hidden bg-surface-850 rounded-lg">
+          {/* 顶部操作栏 */}
+          <div className="flex items-center justify-between px-5 h-10 border-b border-[#2a2a2a] shrink-0">
+            <button
+              onClick={() => setCurrentPage('import')}
+              className="flex items-center gap-2 text-sm text-text-muted hover:text-text-primary cursor-pointer bg-transparent border-none transition-colors"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              返回
+            </button>
+            <div className="flex items-center gap-3">
+              {analyzing && (
+                <Tag color="processing" className="text-xs m-0">
+                  Agent 分析中
+                </Tag>
+              )}
+              <Button
+                type="text"
+                danger
+                size="small"
+                icon={<X className="w-4 h-4" />}
+                onClick={handleCancel}
+              >
+                取消
+              </Button>
+            </div>
+          </div>
 
-        {/* 当前阶段标题 */}
-        {currentStage && (
-          <div className="px-4 py-2.5 border-b border-surface-700 shrink-0 bg-surface-800">
-            <div className="flex items-center gap-2">
-              {analyzing ? (
-                <Loader2 className="w-3.5 h-3.5 text-brand-blue animate-spin shrink-0" />
-              ) : (
-                <div className="w-3.5 h-3.5 rounded-full bg-functional-success flex items-center justify-center shrink-0">
-                  <svg className="w-2 h-2 text-white" viewBox="0 0 12 12" fill="none"><path d="M10 3L4.5 8.5L2 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
+          <div className="flex-1 overflow-y-auto p-5 space-y-4">
+            {/* API Key 警告 */}
+            {!settings.llm.apiKey.trim() && (
+              <div className="flex items-center gap-3 px-4 py-3 rounded-lg bg-functional-warning/6">
+                <AlertCircle className="w-4 h-4 text-functional-warning shrink-0" />
+                <span className="text-sm text-functional-warning">
+                  未配置 API Key — 请在设置中配置 MiniMax API Key 以启用 AI 分析
+                </span>
+              </div>
+            )}
+
+            {/* 视频信息 */}
+            <div className="flex items-center gap-4 pb-4 border-b border-[#2a2a2a]">
+              <div className="w-14 h-9 rounded-md flex items-center justify-center bg-surface-800">
+                <Film className="w-4 h-4 text-text-muted" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-medium text-text-primary truncate">{videoMeta.fileName}</p>
+                <div className="flex items-center gap-4 mt-0.5">
+                  <span className="text-xs text-text-muted">{formatDuration(videoMeta.duration)}</span>
+                  <span className="text-xs text-text-muted">{videoMeta.width}×{videoMeta.height}</span>
+                  <span className="text-xs text-text-muted">{formatFileSize(videoMeta.fileSize)}</span>
+                </div>
+              </div>
+              {analyzing && (
+                <div className="text-right shrink-0">
+                  <div className="flex items-center gap-1.5 text-xs text-text-muted">
+                    <Clock className="w-3.5 h-3.5" />
+                    {formatElapsed(elapsedTime)}
+                  </div>
                 </div>
               )}
-              <span className="text-xs font-medium text-text-primary">{currentStage.title}</span>
-              <span className="text-2xs text-text-dim ml-auto">
-                {currentStageIndex + 1}/{ANALYSIS_STAGES.length}
-              </span>
             </div>
-            <p className="text-2xs text-text-muted mt-1 ml-5.5">{currentStage.description}</p>
-          </div>
-        )}
 
-        {/* ThoughtChain 内容区 */}
-        <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-3">
-          {thoughtChainItems.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-full">
-              <div className="w-10 h-10 rounded-lg bg-brand-gradient flex items-center justify-center mb-3">
-                <Sparkles className="w-5 h-5 text-white" />
+            {/* 总进度条 */}
+            <div className="pb-4 border-b border-[#2a2a2a]">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-sm font-medium text-text-primary">Agent 总体进度</span>
+                <span className="text-sm font-medium text-brand-blue">{analyzing ? `${overallProgress}%` : '100%'}</span>
               </div>
-              <p className="text-sm text-text-dim">等待 Agent 开始工作...</p>
+              <Progress
+                percent={analyzing ? overallProgress : 100}
+                showInfo={false}
+                strokeColor={{
+                  '0%': '#29CCFF',
+                  '100%': '#1FB8E8'
+                }}
+                trailColor="var(--color-surface-700)"
+                size={['100%', 6]}
+              />
+              <p className="text-xs text-text-muted mt-2">
+                {analyzing
+                  ? `${currentStageIndex + 1}/${ANALYSIS_STAGES.length} — ${ANALYSIS_STAGES[currentStageIndex]?.title || '准备中'}`
+                  : '分析完成'
+                }
+              </p>
             </div>
-          ) : (
-            <ThoughtChain
-              items={thoughtChainItems}
-              collapsible
-              size="small"
-              style={{ width: '100%' }}
-            />
-          )}
+
+            {/* 处理阶段 */}
+            <div>
+              <h4 className="text-sm font-medium text-text-primary mb-4">处理阶段</h4>
+              <Steps
+                direction="vertical"
+                size="small"
+                current={currentStageIndex}
+                status={analyzing ? 'process' : 'finish'}
+                items={ANALYSIS_STAGES.map((stage, idx) => {
+                  const isCompleted = idx < currentStageIndex || (!analyzing && currentStageIndex >= 0)
+                  const isCurrent = idx === currentStageIndex && analyzing
+
+                  return {
+                    title: (
+                      <span className={`text-xs ${
+                        isCurrent ? 'text-text-primary font-medium' :
+                        isCompleted ? 'text-text-secondary' : 'text-text-dim'
+                      }`}>
+                        {stage.title}
+                      </span>
+                    ),
+                    description: isCurrent ? (
+                      <span className="text-2xs text-brand-blue">{stage.description}</span>
+                    ) : isCompleted ? (
+                      <span className="text-2xs text-functional-success">完成</span>
+                    ) : undefined,
+                    icon: isCurrent ? (
+                      <Loader2 className="w-3.5 h-3.5 text-brand-blue animate-spin" />
+                    ) : undefined,
+                    status: isCompleted ? 'finish' as const : isCurrent ? 'process' as const : 'wait' as const
+                  }
+                })}
+              />
+            </div>
+          </div>
         </div>
-      </div>
-    </div>
+      }
+    />
   )
 }

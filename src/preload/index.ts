@@ -110,6 +110,34 @@ const api = {
   testApiConnection: (apiKey: string, model: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.API_TEST, apiKey, model),
 
+  // 视频下载（yt-dlp）
+  downloadGetInfo: (url: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.DOWNLOAD_GET_INFO, url),
+
+  downloadStart: (url: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.DOWNLOAD_START, url),
+
+  onDownloadProgress: (callback: (pct: number, msg: string) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, pct: number, msg: string) =>
+      callback(pct, msg)
+    ipcRenderer.on(IPC_CHANNELS.DOWNLOAD_PROGRESS, handler)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.DOWNLOAD_PROGRESS, handler)
+  },
+
+  onDownloadComplete: (callback: (result: any) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, result: any) =>
+      callback(result)
+    ipcRenderer.on(IPC_CHANNELS.DOWNLOAD_COMPLETE, handler)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.DOWNLOAD_COMPLETE, handler)
+  },
+
+  onDownloadError: (callback: (errorMsg: string) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, errorMsg: string) =>
+      callback(errorMsg)
+    ipcRenderer.on(IPC_CHANNELS.DOWNLOAD_ERROR, handler)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.DOWNLOAD_ERROR, handler)
+  },
+
   // 轮询任务状态（作为 ipcRenderer.on 的备用方案）
   pollTaskProgress: (taskId: string) =>
     ipcRenderer.invoke(IPC_CHANNELS.TASK_GET, taskId)

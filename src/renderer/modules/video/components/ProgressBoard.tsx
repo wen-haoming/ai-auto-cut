@@ -47,7 +47,7 @@ export function ProgressBoard({ progress }: ProgressBoardProps) {
         <Progress
           percent={overallProgress}
           showInfo={false}
-          strokeColor="#1677FF"
+          strokeColor="#29CCFF"
           trailColor="var(--color-surface-700)"
           size={['100%', 4]}
         />

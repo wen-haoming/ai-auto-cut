@@ -1,9 +1,9 @@
 import { BrowserWindow, net } from 'electron'
-import { createAnthropic } from '@ai-sdk/anthropic'
-import { streamText } from 'ai'
 import { IPC_CHANNELS, type ClipCandidate, type SummarySegment, type SubtitleEntry } from '@shared/types/task'
 
 const MINIMAX_BASE_URL = 'https://api.minimaxi.com/anthropic/v1'
+
+import type { ClipGranularity } from '@shared/types/task'
 
 export interface AIAnalysisOptions {
   apiKey: string
@@ -13,6 +13,8 @@ export interface AIAnalysisOptions {
   videoFileName: string
   targetDuration?: number
   modes: string[]
+  /** 切片粒度：coarse=粗粒度, medium=中粒度(默认), fine=细粒度 */
+  clipGranularity?: ClipGranularity
 }
 
 export interface AIAnalysisResult {
@@ -21,6 +23,10 @@ export interface AIAnalysisResult {
   subtitles: SubtitleEntry[]
   transcript: string
   rawResponse: string
+  /** 降级信息：记录哪些步骤失败并使用了降级方案 */
+  degradedSteps: string[]
+  /** 是否所有核心步骤（Step 1 + Step 2）都降级了 — 意味着 AI 分析实际上完全失败 */
+  fullyDegraded: boolean
 }
 
 /** 流式日志发送到 renderer */
@@ -117,27 +123,14 @@ function genId(): string {
 }
 
 // ============================================================
-// Vercel AI SDK - LLM 调用层
+// 原生 HTTP 流式调用层（Anthropic Messages API 兼容）
 // ============================================================
 
 /**
- * 创建 Anthropic provider 实例（指向 MiniMax 兼容 API）
- * 使用 Electron net.fetch 作为底层网络层
- */
-function createProvider(apiKey: string) {
-  return createAnthropic({
-    baseURL: MINIMAX_BASE_URL,
-    apiKey,
-    // 使用 Electron net.fetch 支持系统代理等
-    fetch: net.fetch as unknown as typeof globalThis.fetch
-  })
-}
-
-/**
- * 使用 Vercel AI SDK streamText 调用 LLM（流式）
+ * 使用 Electron net.fetch 直接调用 MiniMax Anthropic 兼容 API（流式）
  * 实时将 token 发送到 renderer
  */
-async function callLLMWithVercelAI(
+async function callLLMWithHTTP(
   taskId: string,
   apiKey: string,
   model: string,
@@ -145,23 +138,81 @@ async function callLLMWithVercelAI(
   userPrompt: string,
   maxTokens: number
 ): Promise<string> {
-  const provider = createProvider(apiKey)
+  const url = `${MINIMAX_BASE_URL}/messages`
 
-  const result = streamText({
-    model: provider(model),
+  const body = JSON.stringify({
+    model,
+    max_tokens: maxTokens,
     system: systemPrompt,
     messages: [
       { role: 'user', content: userPrompt }
     ],
-    maxTokens
+    stream: true
   })
 
-  let fullText = ''
+  const response = await net.fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': apiKey,
+      'anthropic-version': '2023-06-01'
+    },
+    body
+  })
 
-  // 消费流式 token，逐个发送到 renderer
-  for await (const chunk of (await result).textStream) {
-    fullText += chunk
-    sendStreamChunk(taskId, chunk, fullText)
+  if (!response.ok) {
+    const errorText = await response.text()
+    throw new Error(`API 请求失败 (${response.status}): ${errorText}`)
+  }
+
+  if (!response.body) {
+    throw new Error('API 响应无 body（流式模式需要 ReadableStream）')
+  }
+
+  let fullText = ''
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+
+    buffer += decoder.decode(value, { stream: true })
+
+    // 按行解析 SSE 事件
+    const lines = buffer.split('\n')
+    buffer = lines.pop() || '' // 最后一个可能是不完整的行
+
+    for (const line of lines) {
+      const trimmed = line.trim()
+      if (!trimmed || trimmed.startsWith('event:')) continue
+      if (!trimmed.startsWith('data:')) continue
+
+      const data = trimmed.slice(5).trim()
+      if (data === '[DONE]') continue
+
+      try {
+        const parsed = JSON.parse(data)
+        // Anthropic SSE: content_block_delta 事件包含 delta.text
+        if (parsed.type === 'content_block_delta' && parsed.delta?.text) {
+          const chunk = parsed.delta.text
+          fullText += chunk
+          sendStreamChunk(taskId, chunk, fullText)
+        }
+        // 错误事件
+        if (parsed.type === 'error') {
+          throw new Error(`API 流式错误: ${parsed.error?.message || JSON.stringify(parsed.error)}`)
+        }
+      } catch (e: any) {
+        // JSON 解析失败的行跳过（可能是注释或空事件）
+        if (e.message?.startsWith('API 流式错误')) throw e
+      }
+    }
+  }
+
+  if (!fullText) {
+    throw new Error('API 返回空内容')
   }
 
   return fullText
@@ -190,7 +241,7 @@ async function callLLMStep(
     }
 
     try {
-      const text = await callLLMWithVercelAI(taskId, apiKey, model, systemPrompt, userPrompt, maxTokens)
+      const text = await callLLMWithHTTP(taskId, apiKey, model, systemPrompt, userPrompt, maxTokens)
       const json = extractJSON(text)
 
       if (json) {
@@ -224,7 +275,8 @@ async function agentStep1_SemanticAnalysis(
   model: string,
   transcript: string,
   videoDuration: number,
-  videoFileName: string
+  videoFileName: string,
+  clipGranularity: ClipGranularity = 'medium'
 ): Promise<{ outline: string; topics: any[] }> {
   sendAILog(taskId, '\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
   sendAILog(taskId, '🔍 **Agent Step 1/4: 语义理解与内容大纲**')
@@ -234,17 +286,46 @@ async function agentStep1_SemanticAnalysis(
   sendToolCall(taskId, '读取转写文本', 'start', `${transcript.length} 个字符`)
   sendToolCall(taskId, '读取转写文本', 'end', `成功加载 ${transcript.length} 个字符`)
 
-  const systemPrompt = `你是一个专业的视频内容分析专家。你的任务是阅读视频转写文本，理解内容结构，并输出一份内容大纲。
+  // 根据粒度和视频时长计算推荐话题数范围
+  const durationMinutes = Math.ceil(videoDuration / 60)
+  const granularityConfig = {
+    coarse: {
+      label: '粗粒度',
+      minTopics: Math.max(3, Math.floor(durationMinutes / 15)),
+      maxTopics: Math.max(5, Math.floor(durationMinutes / 8)),
+      maxSegmentMinutes: 15,
+      desc: '按照大的主题模块划分，每个话题可以较长（5-15分钟）'
+    },
+    medium: {
+      label: '中粒度',
+      minTopics: Math.max(5, Math.floor(durationMinutes / 8)),
+      maxTopics: Math.max(8, Math.floor(durationMinutes / 4)),
+      maxSegmentMinutes: 8,
+      desc: '按照具体讨论的话题划分，每个话题通常3-8分钟'
+    },
+    fine: {
+      label: '细粒度',
+      minTopics: Math.max(8, Math.floor(durationMinutes / 5)),
+      maxTopics: Math.max(15, Math.floor(durationMinutes / 2)),
+      maxSegmentMinutes: 5,
+      desc: '按照话题内的每个子观点或论述划分，每个话题通常1-5分钟'
+    }
+  }[clipGranularity]
+
+  const systemPrompt = `你是一个专业的视频内容分析专家。你的任务是阅读视频转写文本，理解内容结构，并输出一份${granularityConfig.label}的内容大纲。
 
 视频信息：
 - 文件名：${videoFileName}
-- 总时长：${videoDuration} 秒（${Math.floor(videoDuration / 60)}分${videoDuration % 60}秒）
+- 总时长：${videoDuration} 秒（${durationMinutes}分钟）
+- 分析粒度：${granularityConfig.label}（${granularityConfig.desc}）
 
 你需要：
 1. 仔细阅读全部转写文本
-2. 识别主要话题/段落的边界和主题
+2. 识别话题/段落的边界和主题
 3. 转写文本中的 [MM:SS-MM:SS] 是时间戳标记，据此精确定位话题边界
 4. 分析每个话题的核心内容
+5. **重要：当一个大话题内包含多个不同的子观点、案例或论述时，必须将它们拆分为独立的话题**
+6. **单个话题的时长不应超过 ${granularityConfig.maxSegmentMinutes} 分钟，超过的必须进一步细分**
 
 请先用自然语言简短描述你对视频内容的整体理解（2-3句话），然后输出 JSON：
 
@@ -254,10 +335,10 @@ async function agentStep1_SemanticAnalysis(
   "overallSummary": "视频整体内容简述（1-2句话）",
   "topics": [
     {
-      "topicTitle": "话题标题",
+      "topicTitle": "话题标题（要具体，体现该段的核心论点）",
       "startTime": 起始秒数,
       "endTime": 结束秒数,
-      "coreContent": "核心内容（1-2句话）",
+      "coreContent": "核心内容（1-2句话，具体到讨论了什么观点/案例/数据）",
       "importance": "high/medium/low"
     }
   ]
@@ -268,7 +349,11 @@ async function agentStep1_SemanticAnalysis(
 - topics 必须覆盖视频全部时间范围
 - 时间范围必须在 0 到 ${videoDuration} 秒之间
 - importance 根据话题的信息价值判断
-- 至少拆分出 3 个话题`
+- **话题数量要求：至少 ${granularityConfig.minTopics} 个，建议 ${granularityConfig.minTopics}-${granularityConfig.maxTopics} 个**
+- **每个话题时长不超过 ${granularityConfig.maxSegmentMinutes} 分钟**
+- 如果某段内容讨论了多个不同的观点或案例，必须拆分成多个话题
+- topicTitle 要具体，不要用泛泛的描述如
+- 具体例子如"营销策略：社交媒体广告的ROI提升技巧"而非"广告策略"`
 
   const userPrompt = `以下是视频的语音转写文本，请分析内容结构：
 
@@ -302,7 +387,8 @@ async function agentStep2_GenerateClips(
   model: string,
   transcript: string,
   videoDuration: number,
-  topics: any[]
+  topics: any[],
+  clipGranularity: ClipGranularity = 'medium'
 ): Promise<ClipCandidate[]> {
   sendAILog(taskId, '\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
   sendAILog(taskId, '✂️ **Agent Step 2/4: 智能切片生成**')
@@ -316,9 +402,35 @@ async function agentStep2_GenerateClips(
     `${i + 1}. [${t.startTime}s-${t.endTime}s] ${t.topicTitle} (重要性: ${t.importance}) — ${t.coreContent}`
   ).join('\n')
 
+  const durationMinutes = Math.ceil(videoDuration / 60)
+  const granularityConfig = {
+    coarse: {
+      label: '粗粒度',
+      minClips: Math.max(3, Math.floor(durationMinutes / 15)),
+      maxClips: Math.max(6, Math.floor(durationMinutes / 8)),
+      maxClipMinutes: 15,
+      mergeHint: '可以将关联紧密的相邻话题合并为一个切片'
+    },
+    medium: {
+      label: '中粒度',
+      minClips: Math.max(5, Math.floor(durationMinutes / 8)),
+      maxClips: Math.max(10, Math.floor(durationMinutes / 4)),
+      maxClipMinutes: 8,
+      mergeHint: '每个切片应对应一个独立话题，尽量不合并不同主题'
+    },
+    fine: {
+      label: '细粒度',
+      minClips: Math.max(8, Math.floor(durationMinutes / 5)),
+      maxClips: Math.max(15, Math.floor(durationMinutes / 2)),
+      maxClipMinutes: 5,
+      mergeHint: '不要合并话题。如果一个话题内有多个论点，必须拆分为多个切片'
+    }
+  }[clipGranularity]
+
   const systemPrompt = `你是一个专业的视频剪辑 AI。基于上一步的内容分析结果，你需要生成精准的视频切片。
 
-视频总时长：${videoDuration} 秒
+视频总时长：${videoDuration} 秒（${durationMinutes}分钟）
+切片粒度：${granularityConfig.label}
 
 上一步分析出的内容大纲：
 ${topicsSummary}
@@ -326,9 +438,10 @@ ${topicsSummary}
 你的任务：
 1. 基于上述大纲，将视频拆分成独立的切片
 2. 每个切片应该是一个完整的、有意义的内容段落
-3. 切片可以对应一个话题，也可以把相关话题合并
+3. ${granularityConfig.mergeHint}
 4. 为每个切片评分（0-100），基于：内容信息密度、趣味性、独立可看性
 5. 参考原始转写文本确认时间边界的精确性
+6. **如果某个话题时长超过 ${granularityConfig.maxClipMinutes} 分钟，必须根据内容拆分成更小的切片**
 
 直接输出 JSON，不需要思考过程：
 
@@ -336,10 +449,10 @@ ${topicsSummary}
 {
   "clips": [
     {
-      "title": "切片标题（简洁有吸引力）",
+      "title": "切片标题（简洁有吸引力，要体现具体内容而非泛泛描述）",
       "startTime": 起始秒数,
       "endTime": 结束秒数,
-      "summary": "内容摘要（1-2句话，具体描述这段讲了什么）",
+      "summary": "内容摘要（1-2句话，具体描述这段讲了什么观点/案例/结论）",
       "reason": "推荐理由（为什么这段值得看）",
       "score": 0-100
     }
@@ -348,11 +461,13 @@ ${topicsSummary}
 \`\`\`
 
 注意：
-- 切片数量根据内容自然划分，通常 3-10 个
+- **切片数量要求：至少 ${granularityConfig.minClips} 个，建议 ${granularityConfig.minClips}-${granularityConfig.maxClips} 个**
+- **每个切片时长不超过 ${granularityConfig.maxClipMinutes} 分钟**
 - 时间范围必须在 0 到 ${videoDuration} 秒之间
 - 切片之间不要有大的时间间隔（除非确实是无意义的片段）
 - score 要有区分度，不要都给相近的分数
-- summary 和 reason 必须是具体的、与内容相关的描述，不要泛泛而谈`
+- summary 和 reason 必须是具体的、与内容相关的描述，不要泛泛而谈
+- title 要具体，如「A股底部特征分析」而非「市场分析」，如「巴菲特价值投资案例」而非「投资策略讨论」`
 
   const userPrompt = `原始转写文本（用于校验时间边界）：
 
@@ -554,6 +669,221 @@ ${transcript}`
 }
 
 // ============================================================
+// Step 5: AI 校验纠正层 —— 校验并修正第一层分析结果
+// ============================================================
+
+interface ValidationResult {
+  clips: ClipCandidate[]
+  summary: SummarySegment[]
+  subtitles: SubtitleEntry[]
+  corrections: string[] // 记录做了哪些修正
+}
+
+/**
+ * Step 5: AI 校验纠正层
+ * 对 Step 2-4 的结果进行校验，检查时间边界、内容一致性、合理性等问题
+ */
+async function agentStep5_ValidateAndCorrect(
+  taskId: string,
+  apiKey: string,
+  model: string,
+  transcript: string,
+  videoDuration: number,
+  videoFileName: string,
+  targetDuration: number,
+  clips: ClipCandidate[],
+  summary: SummarySegment[],
+  subtitles: SubtitleEntry[],
+  needSubtitles: boolean
+): Promise<ValidationResult> {
+  sendAILog(taskId, '\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
+  sendAILog(taskId, '🔍 **Agent Step 5/5: AI 校验纠正层**')
+  sendAILog(taskId, '━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
+
+  // 工具调用：加载第一层分析结果
+  sendToolCall(taskId, '加载第一层分析结果', 'start', `${clips.length} 个切片, ${summary.length} 个精华片段, ${subtitles.length} 条字幕`)
+  sendToolCall(taskId, '加载第一层分析结果', 'end', '成功加载')
+
+  // 构建第一层结果的摘要
+  const clipsSummary = clips.map((c, i) =>
+    `${i + 1}. [${c.startTime}s-${c.endTime}s] "${c.title}" — ${c.summary} (评分: ${c.score})`
+  ).join('\n')
+
+  const summarySummary = summary.map((s, i) =>
+    `${i + 1}. [${s.startTime}s-${s.endTime}s] 时长: ${s.duration}s — ${s.reason}`
+  ).join('\n')
+
+  const systemPrompt = `你是一个专业的视频内容校验专家。你的任务是检查并纠正 AI 第一层分析结果中的问题。
+
+视频信息：
+- 文件名：${videoFileName}
+- 总时长：${videoDuration} 秒
+- 目标精华版时长：${targetDuration} 秒（允许 ±20% 浮动）
+
+第一层分析结果：
+
+【切片列表】（共 ${clips.length} 个）：
+${clipsSummary}
+
+【精华版编排】（共 ${summary.length} 个片段）：
+${summarySummary}
+
+你需要检查以下问题：
+
+1. **时间边界合法性**：
+   - startTime 和 endTime 必须在 0 到 ${videoDuration} 秒之间
+   - startTime 必须小于 endTime
+   - 切片之间不能有明显重叠（允许 1-2 秒的过渡重叠）
+
+2. **内容一致性**：
+   - 切片标题是否与 summary 描述相符
+   - 精华版选取的片段是否确实来自切片列表
+   - 精华版总时长是否接近目标时长 ${targetDuration} 秒
+
+3. **评分合理性**：
+   - 评分是否有区分度（不要所有都是 70-80 分）
+   - 高分切片是否确实比低分切片更有价值
+
+4. **叙事连贯性**：
+   - 精华版片段的时间顺序是否合理
+   - 片段之间是否有逻辑跳跃
+
+请输出校验后的完整结果（修正所有发现的问题）：
+
+\`\`\`json
+{
+  "corrections": ["列出所有做的修正，如：修正了切片3的时间边界从 120-150 改为 125-148"],
+  "clips": [
+    {
+      "title": "切片标题",
+      "startTime": 起始秒数,
+      "endTime": 结束秒数,
+      "summary": "内容摘要",
+      "reason": "推荐理由",
+      "score": 0-100
+    }
+  ],
+  "summary": [
+    {
+      "startTime": 起始秒数,
+      "endTime": 结束秒数,
+      "reason": "选取理由"
+    }
+  ],
+  ${needSubtitles && subtitles[0]?.translatedText ? `"subtitles": [
+    {
+      "startTime": 起始秒数,
+      "endTime": 结束秒数,
+      "text": "字幕文本",
+      "translatedText": "英文翻译"
+    }
+  ],` : needSubtitles ? `"subtitles": [
+    {
+      "startTime": 起始秒数,
+      "endTime": 结束秒数,
+      "text": "字幕文本"
+    }
+  ],` : ''}
+  "validationPassed": true/false
+}
+\`\`\`
+
+注意：
+- 保持 clips 和 summary 的数量与输入基本一致，只修正明显错误
+- 如果第一层结果基本正确，corrections 可以为空数组
+- 时间边界必须与转写文本中的时间戳一致
+- 评分要有区分度，范围 30-95 分`;
+
+  const userPrompt = `原始转写文本（用于校验时间边界准确性）：
+
+${transcript.substring(0, 8000)}${transcript.length > 8000 ? '\n...（文本已截断）' : ''}
+
+请对第一层分析结果进行校验并输出修正后的完整结果。`;
+
+  // 工具调用：调用 LLM 进行校验
+  sendToolCall(taskId, '调用 LLM 校验纠正', 'start', `模型: ${model}`)
+  const { json } = await callLLMStep(
+    taskId, 'Step5-校验纠正', apiKey, model, systemPrompt, userPrompt, 8192
+  )
+  sendToolCall(taskId, '调用 LLM 校验纠正', 'end', 'LLM 输出解析成功')
+
+  const corrections: string[] = json?.corrections || []
+  const validationPassed = json?.validationPassed !== false
+
+  // 解析校验后的 clips
+  let validatedClips: ClipCandidate[] = clips
+  if (json?.clips && Array.isArray(json.clips) && json.clips.length > 0) {
+    validatedClips = json.clips.map((c: any, idx: number) => {
+      const startTime = Math.max(0, Math.min(videoDuration, Number(c.startTime) || 0))
+      const endTime = Math.max(startTime, Math.min(videoDuration, Number(c.endTime) || startTime + 30))
+      return {
+        id: clips[idx]?.id || genId(), // 保留原 ID 如果存在
+        title: c.title || clips[idx]?.title || '未命名片段',
+        startTime,
+        endTime,
+        duration: Math.max(0, endTime - startTime),
+        summary: c.summary || clips[idx]?.summary || '',
+        reason: c.reason || clips[idx]?.reason || '',
+        score: Math.min(100, Math.max(0, Number(c.score) || clips[idx]?.score || 50)),
+        selected: (Number(c.score) || clips[idx]?.score || 50) >= 60
+      }
+    })
+  }
+
+  // 解析校验后的 summary
+  let validatedSummary: SummarySegment[] = summary
+  if (json?.summary && Array.isArray(json.summary) && json.summary.length > 0) {
+    validatedSummary = json.summary.map((s: any, idx: number) => {
+      const startTime = Math.max(0, Math.min(videoDuration, Number(s.startTime) || 0))
+      const endTime = Math.max(startTime, Math.min(videoDuration, Number(s.endTime) || startTime + 30))
+      return {
+        id: summary[idx]?.id || genId(),
+        startTime,
+        endTime,
+        duration: Math.max(0, endTime - startTime),
+        reason: s.reason || summary[idx]?.reason || '',
+        locked: summary[idx]?.locked || false
+      }
+    })
+  }
+
+  // 解析校验后的 subtitles（如果需要）
+  let validatedSubtitles: SubtitleEntry[] = subtitles
+  if (needSubtitles && json?.subtitles && Array.isArray(json.subtitles) && json.subtitles.length > 0) {
+    validatedSubtitles = json.subtitles.map((sub: any, idx: number) => ({
+      id: subtitles[idx]?.id || genId(),
+      index: idx + 1,
+      startTime: Math.max(0, Math.min(videoDuration, Number(sub.startTime) || 0)),
+      endTime: Math.max(0, Math.min(videoDuration, Number(sub.endTime) || 0)),
+      text: sub.text || subtitles[idx]?.text || '',
+      translatedText: sub.translatedText || subtitles[idx]?.translatedText
+    }))
+  }
+
+  // 输出校验结果日志
+  if (corrections.length > 0) {
+    sendAILog(taskId, `✅ 校验完成：发现并修正了 ${corrections.length} 处问题`)
+    for (const correction of corrections.slice(0, 5)) {
+      sendAILog(taskId, `  · ${correction}`)
+    }
+    if (corrections.length > 5) {
+      sendAILog(taskId, `  · ... 还有 ${corrections.length - 5} 处修正`)
+    }
+  } else if (!validationPassed) {
+    sendAILog(taskId, `⚠️ 校验完成：发现潜在问题，但无需结构性修正`)
+  } else {
+    sendAILog(taskId, `✅ 校验完成：第一层分析结果质量良好，无需修正`)
+  }
+
+  return {
+    clips: validatedClips,
+    summary: validatedSummary,
+    subtitles: validatedSubtitles,
+    corrections
+  }
+}
+
+// ============================================================
 // Agent 主入口
 // ============================================================
 
@@ -562,7 +892,7 @@ export async function runAIAnalysis(
   taskId: string,
   options: AIAnalysisOptions
 ): Promise<AIAnalysisResult> {
-  const { apiKey, model, transcript, videoDuration, videoFileName, targetDuration, modes } = options
+  const { apiKey, model, transcript, videoDuration, videoFileName, targetDuration, modes, clipGranularity = 'medium' } = options
 
   if (!apiKey || !apiKey.trim()) {
     throw new Error('未配置 API Key，请在设置中配置 MiniMax API Key')
@@ -572,9 +902,9 @@ export async function runAIAnalysis(
   const needBilingual = modes.includes('subtitle_bilingual')
   const effectiveTargetDuration = targetDuration || Math.round(videoDuration * 0.3)
 
-  sendAILog(taskId, '🤖 **AI Agent 分析引擎已启动**（Vercel AI SDK）')
+  sendAILog(taskId, '🤖 **AI Agent 分析引擎已启动**（原生 HTTP 流式调用）')
   sendAILog(taskId, `📋 模型: ${model} | 模式: ${modes.join(', ')}`)
-  sendAILog(taskId, `📊 视频时长: ${videoDuration}s | 目标精华版: ${effectiveTargetDuration}s`)
+  sendAILog(taskId, `📊 视频时长: ${videoDuration}s | 目标精华版: ${effectiveTargetDuration}s | 切片粒度: ${clipGranularity}`)
   sendAILog(taskId, `🔄 流水线: 语义分析 → 智能切片 → 精华编排${needSubtitles ? ' → 字幕生成' : ''}`)
   sendAILog(taskId, '')
 
@@ -582,16 +912,20 @@ export async function runAIAnalysis(
   let summary: SummarySegment[] = []
   let subtitles: SubtitleEntry[] = []
   let rawResponse = ''
+  const degradedSteps: string[] = []
+  let lastError = ''
 
   // ===== Step 1: 语义分析 =====
   let topics: any[] = []
   try {
     const step1Result = await agentStep1_SemanticAnalysis(
-      taskId, apiKey, model, transcript, videoDuration, videoFileName
+      taskId, apiKey, model, transcript, videoDuration, videoFileName, clipGranularity
     )
     topics = step1Result.topics
     rawResponse += `\n--- Step 1 ---\n${JSON.stringify(step1Result, null, 2)}`
   } catch (err: any) {
+    lastError = err.message
+    degradedSteps.push('Step1-语义分析')
     sendAILog(taskId, `❌ Step 1 语义分析失败: ${err.message}`)
     sendAILog(taskId, '⚡ 将跳过语义分析，直接进入切片生成（准确度可能降低）')
     // 构造一个简单的话题列表作为降级方案
@@ -607,10 +941,12 @@ export async function runAIAnalysis(
   // ===== Step 2: 智能切片 =====
   try {
     clips = await agentStep2_GenerateClips(
-      taskId, apiKey, model, transcript, videoDuration, topics
+      taskId, apiKey, model, transcript, videoDuration, topics, clipGranularity
     )
     rawResponse += `\n--- Step 2 ---\n${JSON.stringify(clips, null, 2)}`
   } catch (err: any) {
+    lastError = err.message
+    degradedSteps.push('Step2-智能切片')
     sendAILog(taskId, `❌ Step 2 切片生成失败: ${err.message}`)
     sendAILog(taskId, '⚡ 将使用话题大纲作为切片降级方案')
     // 降级：用话题作为切片
@@ -635,6 +971,8 @@ export async function runAIAnalysis(
       )
       rawResponse += `\n--- Step 3 ---\n${JSON.stringify(summary, null, 2)}`
     } catch (err: any) {
+      lastError = err.message
+      degradedSteps.push('Step3-精华版')
       sendAILog(taskId, `❌ Step 3 精华版生成失败: ${err.message}`)
       sendAILog(taskId, '⚡ 将使用高分切片自动生成精华版')
       // 降级：选择高分切片
@@ -665,23 +1003,76 @@ export async function runAIAnalysis(
       )
       rawResponse += `\n--- Step 4 ---\n${JSON.stringify(subtitles, null, 2)}`
     } catch (err: any) {
+      degradedSteps.push('Step4-字幕')
       sendAILog(taskId, `❌ Step 4 字幕生成失败: ${err.message}`)
       sendAILog(taskId, '⚡ 字幕生成跳过，您可以后续手动添加')
     }
   }
 
-  // ===== 完成 =====
-  sendAILog(taskId, '\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
-  sendAILog(taskId, '🎉 **Agent 分析流水线完成**')
-  sendAILog(taskId, `📊 最终结果: ${clips.length} 个切片 | ${summary.length} 个精华片段 | ${subtitles.length} 条字幕`)
-  sendAILog(taskId, '━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
+  // ===== Step 5: AI 校验纠正层 =====
+  // 只有在核心步骤（Step 1 或 Step 2）没有降级时才进行校验
+  const canValidate = !degradedSteps.includes('Step1-语义分析') || !degradedSteps.includes('Step2-智能切片')
+  if (canValidate && clips.length > 0) {
+    try {
+      const validationResult = await agentStep5_ValidateAndCorrect(
+        taskId, apiKey, model, transcript, videoDuration, videoFileName,
+        effectiveTargetDuration, clips, summary, subtitles, needSubtitles
+      )
+      clips = validationResult.clips
+      summary = validationResult.summary
+      subtitles = validationResult.subtitles
+      rawResponse += `\n--- Step 5 ---\n${JSON.stringify({
+        corrections: validationResult.corrections,
+        clips: validationResult.clips,
+        summary: validationResult.summary,
+        subtitles: validationResult.subtitles
+      }, null, 2)}`
+      if (validationResult.corrections.length > 0) {
+        degradedSteps.push('Step5-校验纠正（已修正问题）')
+      }
+    } catch (err: any) {
+      sendAILog(taskId, `⚠️ Step 5 校验层失败: ${err.message}`)
+      sendAILog(taskId, '⚡ 将使用第一层分析结果（未经校验）')
+      // 校验失败不影响整体流程，继续使用第一层结果
+    }
+  }
+
+  // ===== 检查是否所有核心步骤都降级了 =====
+  const coreStepsFailed = degradedSteps.includes('Step1-语义分析') && degradedSteps.includes('Step2-智能切片')
+  if (coreStepsFailed) {
+    sendAILog(taskId, '\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
+    sendAILog(taskId, '🚨 **AI 分析完全失败 — 所有核心步骤均降级**')
+    sendAILog(taskId, `❌ 失败步骤: ${degradedSteps.join(', ')}`)
+    sendAILog(taskId, `❌ 最后一个错误: ${lastError}`)
+    sendAILog(taskId, '')
+    sendAILog(taskId, '📋 **可能原因及排查方法:**')
+    sendAILog(taskId, '  1. API Key 无效或已过期 → 在设置中重新填写并测试连接')
+    sendAILog(taskId, '  2. MiniMax 账户余额不足 → 前往 MiniMax 平台充值')
+    sendAILog(taskId, '  3. 网络连接问题 → 检查网络/代理设置')
+    sendAILog(taskId, '  4. 模型名称错误 → 确认使用 MiniMax-M2.5 或其他有效模型')
+    sendAILog(taskId, '')
+    sendAILog(taskId, '⚠️ 当前生成的切片为降级结果（整个视频作为单一片段），不代表真正的 AI 分析')
+    sendAILog(taskId, '━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
+  } else {
+    // ===== 正常完成 =====
+    sendAILog(taskId, '\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
+    if (degradedSteps.length > 0) {
+      sendAILog(taskId, `⚠️ **Agent 分析流水线完成（部分步骤降级: ${degradedSteps.join(', ')}）**`)
+    } else {
+      sendAILog(taskId, '🎉 **Agent 分析流水线完成**')
+    }
+    sendAILog(taskId, `📊 最终结果: ${clips.length} 个切片 | ${summary.length} 个精华片段 | ${subtitles.length} 条字幕`)
+    sendAILog(taskId, '━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
+  }
 
   return {
     clips,
     summary,
     subtitles,
     transcript,
-    rawResponse
+    rawResponse,
+    degradedSteps,
+    fullyDegraded: coreStepsFailed
   }
 }
 

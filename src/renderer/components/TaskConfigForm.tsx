@@ -1,7 +1,7 @@
 import { useTaskStore } from '../store/useTaskStore'
 import { Slider, Switch } from 'antd'
-import { Scissors, Clock, Languages, FileText, Zap } from 'lucide-react'
-import type { ProcessMode } from '@shared/types/task'
+import { Scissors, Clock, Languages, FileText, Zap, SlidersHorizontal } from 'lucide-react'
+import type { ProcessMode, ClipGranularity } from '@shared/types/task'
 
 const modeOptions: Array<{
   key: ProcessMode
@@ -9,10 +9,20 @@ const modeOptions: Array<{
   desc: string
   icon: React.ReactNode
 }> = [
-  { key: 'clip', label: '自动切片', desc: '智能识别精彩片段', icon: <Scissors className="w-3 h-3" /> },
-  { key: 'summary', label: '精华压缩', desc: '浓缩核心内容', icon: <Zap className="w-3 h-3" /> },
-  { key: 'subtitle_cn', label: '中文字幕', desc: '自动生成字幕', icon: <FileText className="w-3 h-3" /> },
-  { key: 'subtitle_bilingual', label: '双语字幕', desc: '中英对照字幕', icon: <Languages className="w-3 h-3" /> }
+  { key: 'clip', label: '自动切片', desc: '智能识别精彩片段', icon: <Scissors className="w-4 h-4" /> },
+  { key: 'summary', label: '精华压缩', desc: '浓缩核心内容', icon: <Zap className="w-4 h-4" /> },
+  { key: 'subtitle_cn', label: '中文字幕', desc: '自动生成字幕', icon: <FileText className="w-4 h-4" /> },
+  { key: 'subtitle_bilingual', label: '双语字幕', desc: '中英对照字幕', icon: <Languages className="w-4 h-4" /> }
+]
+
+const granularityOptions: Array<{
+  key: ClipGranularity
+  label: string
+  desc: string
+}> = [
+  { key: 'coarse', label: '粗', desc: '大段主题，切片较少' },
+  { key: 'medium', label: '中', desc: '按话题切分（默认）' },
+  { key: 'fine', label: '细', desc: '小段话题，切片更多' }
 ]
 
 export function TaskConfigForm() {
@@ -35,45 +45,48 @@ export function TaskConfigForm() {
         <p className="text-2xs text-text-dim">选择处理模式</p>
       </div>
 
-      {/* 处理模式 */}
-      <div className="space-y-1.5">
+      {/* 处理模式 - Card 选项卡 */}
+      <div className="space-y-2">
         <label className="text-2xs font-medium text-text-muted uppercase tracking-wider">模式</label>
-        {modeOptions.map((opt) => {
-          const active = taskConfig.modes.includes(opt.key)
-          return (
-            <button
-              key={opt.key}
-              onClick={() => toggleMode(opt.key)}
-              className={`
-                w-full text-left p-2 rounded-sm border transition-colors duration-100 cursor-pointer
-                ${active
-                  ? 'border-brand-blue/40 bg-brand-blue/8'
-                  : 'border-surface-700 bg-surface-800 hover:border-surface-600 hover:bg-surface-750'}
-              `}
-            >
-              <div className="flex items-center gap-2">
-                <div className={`${active ? 'text-brand-blue' : 'text-text-muted'}`}>
+        <div className="flex flex-col gap-1.5">
+          {modeOptions.map((opt) => {
+            const active = taskConfig.modes.includes(opt.key)
+            return (
+              <button
+                key={opt.key}
+                onClick={() => toggleMode(opt.key)}
+                className={`
+                  relative flex items-center gap-2.5 px-3 py-2.5 rounded-lg transition-all duration-200 cursor-pointer
+                  ${active
+                    ? 'bg-brand-blue/10 shadow-[0_0_16px_rgba(41,204,255,0.08)]'
+                    : 'bg-surface-800/40 hover:bg-surface-750/60'}
+                `}
+              >
+                {/* 左侧选中指示条 */}
+                {active && (
+                  <div className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-4 rounded-r-full bg-brand-blue" />
+                )}
+                <div className={`w-5 h-5 flex items-center justify-center shrink-0 ${active ? 'text-brand-blue' : 'text-text-muted'} transition-colors`}>
                   {opt.icon}
                 </div>
-                <div className="flex-1 min-w-0">
-                  <span className={`text-xs ${active ? 'text-text-primary' : 'text-text-secondary'}`}>
+                <div className="text-left min-w-0">
+                  <span className={`text-xs font-medium block ${active ? 'text-text-primary' : 'text-text-secondary'}`}>
                     {opt.label}
                   </span>
-                  <p className="text-2xs text-text-dim">{opt.desc}</p>
+                  <p className={`text-2xs ${active ? 'text-text-muted' : 'text-text-dim'}`}>{opt.desc}</p>
                 </div>
-                <div className={`w-3 h-3 rounded-full border flex items-center justify-center shrink-0
-                  ${active ? 'border-brand-blue bg-brand-blue' : 'border-surface-500'}
-                `}>
-                  {active && (
-                    <svg className="w-2 h-2 text-white" fill="currentColor" viewBox="0 0 12 12">
-                      <path d="M10 3L4.5 8.5 2 6" stroke="currentColor" strokeWidth="2" fill="none" />
+                {/* 右侧选中勾 */}
+                {active && (
+                  <div className="ml-auto shrink-0 w-4 h-4 rounded-full bg-brand-blue/20 flex items-center justify-center">
+                    <svg className="w-2.5 h-2.5 text-brand-blue" fill="none" viewBox="0 0 12 12">
+                      <path d="M10 3L4.5 8.5 2 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                     </svg>
-                  )}
-                </div>
-              </div>
-            </button>
-          )
-        })}
+                  </div>
+                )}
+              </button>
+            )
+          })}
+        </div>
       </div>
 
       {/* 目标时长 */}
@@ -93,10 +106,42 @@ export function TaskConfigForm() {
             onChange={(val) => setTaskConfig({ targetDuration: val * 60 })}
             tooltip={{ formatter: (val) => `${val}min` }}
             styles={{
-              track: { background: '#1677FF' },
-              handle: { borderColor: '#1677FF' }
+              track: { background: '#29CCFF' },
+              handle: { borderColor: '#29CCFF' }
             }}
           />
+        </div>
+      )}
+
+      {/* 切片粒度 */}
+      {taskConfig.modes.includes('clip') && (
+        <div className="space-y-2 animate-fade-in">
+          <label className="text-2xs text-text-muted flex items-center gap-1">
+            <SlidersHorizontal className="w-3 h-3" />
+            切片粒度
+          </label>
+          <div className="flex gap-1.5">
+            {granularityOptions.map((opt) => {
+              const active = (taskConfig.clipGranularity || 'medium') === opt.key
+              return (
+                <button
+                  key={opt.key}
+                  onClick={() => setTaskConfig({ clipGranularity: opt.key })}
+                  className={`
+                    flex-1 px-2 py-2 rounded-lg text-center transition-all duration-200 cursor-pointer
+                    ${active
+                      ? 'bg-brand-blue/15 border border-brand-blue/40'
+                      : 'bg-surface-800/40 border border-transparent hover:bg-surface-750/60'}
+                  `}
+                >
+                  <span className={`text-xs font-medium block ${active ? 'text-brand-blue' : 'text-text-secondary'}`}>
+                    {opt.label}
+                  </span>
+                  <p className={`text-2xs mt-0.5 ${active ? 'text-text-muted' : 'text-text-dim'}`}>{opt.desc}</p>
+                </button>
+              )
+            })}
+          </div>
         </div>
       )}
 

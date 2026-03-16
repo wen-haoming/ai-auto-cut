@@ -4,7 +4,7 @@ import type { LLMConfig } from '@shared/types/settings'
 import { runAIAnalysis, sendAILog } from '../services/ai.service'
 import ffmpeg from 'fluent-ffmpeg'
 import { join } from 'path'
-import { mkdirSync, existsSync, readFileSync, readdirSync, statSync } from 'fs'
+import { mkdirSync, existsSync } from 'fs'
 import { tmpdir, homedir } from 'os'
 import { execSync } from 'child_process'
 
@@ -387,48 +387,8 @@ async function runProcessingPipeline(taskId: string): Promise<void> {
     console.log(`[Pipeline:${taskId}] Stage 0: 完成`)
     if (isCancelled()) return
 
-    // === 检查转写缓存：如果该视频之前已转写过，直接复用结果 ===
     let transcript = ''
-    let usedCache = false
-    console.log(`[Pipeline:${taskId}] 正在查找转写缓存... fileName=${task.videoMeta.fileName}, duration=${task.videoMeta.duration}`)
-    sendAILog(taskId, `🔍 正在检查是否有该视频的历史转写缓存...`)
-    const cachedTranscript = findCachedTranscript(task.videoMeta.fileName, task.videoMeta.duration)
-    console.log(`[Pipeline:${taskId}] 缓存查找结果: ${cachedTranscript ? '命中 ✅' : '未命中 ❌'}`)
-    if (cachedTranscript) {
-      console.log(`[Pipeline:${taskId}] 🎯 发现转写缓存: ${cachedTranscript.cacheDir}`)
-      sendAILog(taskId, `🎯 发现该视频的历史转写结果，直接复用，跳过音频提取和语音转写！`)
-      sendAILog(taskId, `📁 缓存位置: ${cachedTranscript.cacheDir}`)
-      sendAILog(taskId, `📊 缓存信息: ${cachedTranscript.data.totalSegments} 个语音片段，${cachedTranscript.data.fullText.length} 个字符`)
 
-      // Stage 1: 跳过音频提取
-      updateProgress(1, 100, '音频提取跳过（使用缓存）')
-      if (isCancelled()) return
-
-      // Stage 2: 直接从缓存还原 transcript
-      updateProgress(2, 0, '正在读取缓存的转写结果...')
-      if (cachedTranscript.data.segments && cachedTranscript.data.segments.length > 0) {
-        transcript = cachedTranscript.data.segments
-          .map((s: any) => `[${formatSec(s.start)}-${formatSec(s.end)}] ${s.text}`)
-          .join('\n')
-      } else {
-        transcript = cachedTranscript.data.fullText
-      }
-      usedCache = true
-
-      // 设置 task 的产物路径
-      task.transcriptPaths = {
-        txt: join(cachedTranscript.cacheDir, 'transcript.txt'),
-        json: join(cachedTranscript.cacheDir, 'transcript.json')
-      }
-      task.outputDir = cachedTranscript.cacheDir
-
-      updateProgress(2, 100, `转写缓存加载完成 — ${transcript.length} 个字符`)
-      sendAILog(taskId, `✅ 缓存加载完成，共 ${transcript.length} 个字符，节省了大量时间！`)
-      if (isCancelled()) return
-    }
-
-    // === 无缓存时，执行完整的音频提取 + ASR 流程 ===
-    if (!usedCache) {
     // === Stage 1: 提取音频轨道 ===
     console.log(`[Pipeline:${taskId}] Stage 1: 提取音频...`)
     updateProgress(1, 0, '正在从视频中提取音频...')
@@ -453,12 +413,12 @@ async function runProcessingPipeline(taskId: string): Promise<void> {
     updateProgress(2, 0, '正在进行语音转写...')
 
     if (_audioPath) {
-      // 有音频文件 → 调用 faster-whisper 本地 ASR（不需要 API Key）
+      // 有音频文件 → 调用 whisper.cpp 本地 ASR（不需要 API Key）
       try {
         const { transcribeAudio } = await import('../services/asr.service')
         const asrResult = await transcribeAudio({
           audioPath: _audioPath,
-          language: 'zh',
+          language: 'auto',  // 自动检测语言
           model: 'base',  // 可选: tiny, base, small, medium, large-v3
           taskId,
           onProgress: (pct, msg) => {
@@ -541,8 +501,6 @@ async function runProcessingPipeline(taskId: string): Promise<void> {
     } else {
       console.log(`[Pipeline:${taskId}] Stage 2: 无音频文件，跳过 ASR`)
     }
-    } // end if (!usedCache)
-
     // 如果 ASR 失败或未执行，生成占位文本
     if (!transcript) {
       const dur = task.videoMeta.duration
@@ -644,20 +602,39 @@ async function runProcessingPipeline(taskId: string): Promise<void> {
           videoDuration: task.videoMeta.duration,
           videoFileName: task.videoMeta.fileName,
           targetDuration: task.config.targetDuration,
-          modes: task.config.modes
+          modes: task.config.modes,
+          clipGranularity: task.config.clipGranularity || 'medium'
         })
 
         if (isCancelled()) return
 
-        // Agent 完成，更新各阶段进度
-        updateProgress(3, 100, '语义分析完成 ✅')
-        if (isCancelled()) return
-        updateProgress(4, 100, `切片生成完成 — ${aiResult.clips.length} 个切片 ✅`)
-        if (isCancelled()) return
-        updateProgress(5, 100, `精华版完成 — ${aiResult.summary.length} 个片段 ✅`)
-        if (isCancelled()) return
-        updateProgress(6, 100, `字幕完成 — ${aiResult.subtitles.length} 条字幕 ✅`)
-        if (isCancelled()) return
+        // 检测 AI 是否完全降级（所有核心步骤都失败了）
+        if (aiResult.fullyDegraded) {
+          console.error(`[Pipeline:${taskId}] ⚠️ AI 分析完全降级! 失败步骤: ${aiResult.degradedSteps.join(', ')}`)
+          updateProgress(3, 100, '⚠️ 语义分析失败（AI 调用出错）')
+          if (isCancelled()) return
+          updateProgress(4, 100, '⚠️ 切片生成失败 — 使用降级方案（整个视频作为单一片段）')
+          if (isCancelled()) return
+          updateProgress(5, 100, '⚠️ 精华版使用降级方案')
+          if (isCancelled()) return
+          updateProgress(6, 100, aiResult.subtitles.length > 0 ? `字幕完成 — ${aiResult.subtitles.length} 条字幕` : '字幕跳过')
+          if (isCancelled()) return
+
+          // 将降级信息存入 task，让 UI 展示
+          ;(task as any).aiDegraded = true
+          ;(task as any).aiDegradedSteps = aiResult.degradedSteps
+        } else {
+          // Agent 正常完成，更新各阶段进度
+          const partialWarn = aiResult.degradedSteps.length > 0 ? ' ⚠️ (部分降级)' : ' ✅'
+          updateProgress(3, 100, `语义分析完成${partialWarn}`)
+          if (isCancelled()) return
+          updateProgress(4, 100, `切片生成完成 — ${aiResult.clips.length} 个切片${partialWarn}`)
+          if (isCancelled()) return
+          updateProgress(5, 100, `精华版完成 — ${aiResult.summary.length} 个片段${partialWarn}`)
+          if (isCancelled()) return
+          updateProgress(6, 100, `字幕完成 — ${aiResult.subtitles.length} 条字幕 ✅`)
+          if (isCancelled()) return
+        }
 
         task.result = {
           clips: aiResult.clips,
@@ -911,101 +888,4 @@ function formatSrtTime(seconds: number): string {
   return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')},${ms.toString().padStart(3, '0')}`
 }
 
-/**
- * 查找已缓存的转写结果
- * 在 ~/ai-cut-output/ 的所有日期目录中查找匹配的 transcript.json
- * 匹配条件：视频文件名相同 + 视频时长差异不超过 5 秒
- * 返回最新的缓存结果
- */
-function findCachedTranscript(
-  videoFileName: string,
-  videoDuration: number
-): { data: any; cacheDir: string } | null {
-  try {
-    const baseDir = join(homedir(), 'ai-cut-output')
-    console.log(`[findCachedTranscript] 开始查找缓存: videoFileName=${videoFileName}, duration=${videoDuration}`)
-    console.log(`[findCachedTranscript] 缓存根目录: ${baseDir}, exists=${existsSync(baseDir)}`)
-    if (!existsSync(baseDir)) {
-      console.log(`[findCachedTranscript] 缓存根目录不存在，跳过`)
-      return null
-    }
 
-    const videoBaseName = videoFileName.replace(/\.[^.]+$/, '') // 去掉扩展名
-    console.log(`[findCachedTranscript] 视频基础名: ${videoBaseName}`)
-
-    // 遍历所有日期文件夹（降序，最新日期优先）
-    const dateDirs = readdirSync(baseDir, { withFileTypes: true })
-      .filter((d) => d.isDirectory())
-      .sort((a, b) => b.name.localeCompare(a.name))
-    console.log(`[findCachedTranscript] 发现 ${dateDirs.length} 个日期目录: ${dateDirs.map(d => d.name).join(', ')}`)
-
-    for (const dateDir of dateDirs) {
-      const videoDir = join(baseDir, dateDir.name, videoBaseName)
-      const jsonPath = join(videoDir, 'transcript.json')
-      console.log(`[findCachedTranscript] 检查: ${jsonPath}, exists=${existsSync(jsonPath)}`)
-
-      if (!existsSync(jsonPath)) continue
-
-      try {
-        const raw = readFileSync(jsonPath, 'utf-8')
-        const data = JSON.parse(raw)
-
-        // 验证数据完整性
-        if (!data.fullText || !data.segments || data.segments.length === 0) {
-          console.log(`[findCachedTranscript] 跳过无效缓存: ${jsonPath} (无转写内容, fullText=${!!data.fullText}, segments=${data.segments?.length || 0})`)
-          continue
-        }
-
-        // 验证视频文件名匹配（支持模糊匹配：去掉扩展名比较）
-        if (data.videoFile) {
-          const cachedBaseName = data.videoFile.replace(/\.[^.]+$/, '')
-          if (cachedBaseName !== videoBaseName && data.videoFile !== videoFileName) {
-            console.log(`[findCachedTranscript] 跳过不匹配的缓存: ${jsonPath} (文件名: ${data.videoFile} vs ${videoFileName})`)
-            continue
-          }
-        }
-
-        // 验证视频时长匹配（允许 5 秒误差，避免因 ffprobe 精度差异导致缓存失效）
-        if (data.videoDuration && Math.abs(data.videoDuration - videoDuration) > 5) {
-          console.log(`[findCachedTranscript] 跳过不匹配的缓存: ${jsonPath} (时长差异过大: ${data.videoDuration}s vs ${videoDuration}s, diff=${Math.abs(data.videoDuration - videoDuration)}s)`)
-          continue
-        }
-
-        console.log(`[findCachedTranscript] ✅ 找到有效缓存: ${jsonPath} (segments=${data.segments.length}, chars=${data.fullText.length})`)
-        return { data, cacheDir: videoDir }
-      } catch (parseErr) {
-        console.warn(`[findCachedTranscript] 解析缓存失败: ${jsonPath}`, parseErr)
-        continue
-      }
-    }
-
-    // 如果按目录名没找到，尝试扫描所有子目录中的 transcript.json 进行模糊匹配
-    console.log(`[findCachedTranscript] 精确匹配未找到，尝试模糊扫描...`)
-    for (const dateDir of dateDirs) {
-      const datePath = join(baseDir, dateDir.name)
-      try {
-        const subDirs = readdirSync(datePath, { withFileTypes: true }).filter(d => d.isDirectory())
-        for (const subDir of subDirs) {
-          const jsonPath = join(datePath, subDir.name, 'transcript.json')
-          if (!existsSync(jsonPath)) continue
-          try {
-            const raw = readFileSync(jsonPath, 'utf-8')
-            const data = JSON.parse(raw)
-            if (!data.fullText || !data.segments || data.segments.length === 0) continue
-            // 用 videoFile 字段匹配
-            if (data.videoFile === videoFileName) {
-              console.log(`[findCachedTranscript] ✅ 模糊扫描找到缓存: ${jsonPath}`)
-              return { data, cacheDir: join(datePath, subDir.name) }
-            }
-          } catch (_e) { continue }
-        }
-      } catch (_e) { continue }
-    }
-
-    console.log(`[findCachedTranscript] ❌ 未找到任何有效缓存`)
-    return null
-  } catch (err) {
-    console.error('[findCachedTranscript] 查找缓存出错:', err)
-    return null
-  }
-}

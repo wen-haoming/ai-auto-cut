@@ -5,18 +5,19 @@ export default {
   theme: {
     extend: {
       colors: {
-        // Ant Design 5.x 官方品牌色
+        // 剪映风格 — 青蓝强调 + 紫粉点缀 + 深灰中性
         brand: {
-          DEFAULT: '#1677FF',
-          blue: '#1677FF',
-          purple: '#722ED1',
-          green: '#52C41A',
-          orange: '#FA8C16'
+          DEFAULT: '#29CCFF',
+          blue: '#29CCFF',
+          purple: '#EE49FD',
+          green: '#34C759',
+          orange: '#FF9F0A'
         },
-        // 面板层级 — 使用 CSS 变量，支持 light/dark 切换
+        // 面板层级 — CSS 变量
         surface: {
           950: 'var(--color-surface-950)',
           900: 'var(--color-surface-900)',
+          880: 'var(--color-surface-880)',
           850: 'var(--color-surface-850)',
           800: 'var(--color-surface-800)',
           750: 'var(--color-surface-750)',
@@ -33,10 +34,10 @@ export default {
           dim: 'var(--color-text-dim)'
         },
         functional: {
-          success: '#52C41A',
-          warning: '#FAAD14',
-          error: '#FF4D4F',
-          info: '#1677FF'
+          success: '#34C759',
+          warning: '#FF9F0A',
+          error: '#FF453A',
+          info: '#29CCFF'
         }
       },
       fontFamily: {
@@ -57,11 +58,11 @@ export default {
       borderRadius: {
         'sm': '3px',
         'DEFAULT': '4px',
-        'md': '5px',
-        'lg': '6px'
+        'md': '6px',
+        'lg': '8px'
       },
       backgroundImage: {
-        'brand-gradient': 'linear-gradient(135deg, #1677FF, #4096FF)'
+        'brand-gradient': 'linear-gradient(135deg, #EE49FD 0%, #29CCFF 100%)'
       }
     }
   },

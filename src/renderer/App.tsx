@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { useTaskStore } from './store/useTaskStore'
-import { useSettingsStore } from './store/useSettingsStore'
-import { useProjectStore } from './store/useProjectStore'
+import { useSettingsStore } from './modules/ai'
+import { useProjectStore } from './modules/filesystem'
 import { AppShell } from './layouts/AppShell'
 import { ImportPage } from './pages/ImportPage'
 import { ProcessingPage } from './pages/ProcessingPage'
@@ -11,9 +11,9 @@ import { ResultsPage } from './pages/ResultsPage'
 const electronAPI = (window as any).electronAPI as any
 
 export default function App() {
-  const { currentPage, currentTask, updateProgress } = useTaskStore()
+  const { currentPage, currentTask, updateProgress, updateRunningTaskProgress, runningTasks } = useTaskStore()
   const { settings } = useSettingsStore()
-  const { projectFiles, addVideo, addChildToVideo, setProjectFiles } = useProjectStore()
+const { projectFiles, addVideo, addChildToVideo, setProjectFiles } = useProjectStore()
 
   // 应用启动时，立即将 localStorage 中的设置同步到主进程
   // 这样即使用户不再次打开设置，主进程也能拿到已保存的 API Key
@@ -28,11 +28,33 @@ export default function App() {
     }
   }, []) // 仅在 mount 时执行一次
 
-  // 应用启动时，清理可能存在的重复视频节点（历史数据修复）
+  // 应用启动时，清理历史数据：去重 + 移除旧的 folder 子节点（扁平化）
   useEffect(() => {
+    let needUpdate = false
+    let files = [...projectFiles]
+
+    // 1. 清理视频节点下旧的 folder 类型子节点，将 folder 下的 clips 提升到视频下
+    files = files.map((f) => {
+      if (f.type !== 'video' || !f.children) return f
+      const hasFolder = f.children.some((c) => c.type === 'folder')
+      if (!hasFolder) return f
+      needUpdate = true
+      const newChildren: typeof f.children = []
+      for (const child of f.children) {
+        if (child.type === 'folder' && child.children) {
+          // 将 folder 的子节点提升到视频下
+          newChildren.push(...child.children)
+        } else if (child.type !== 'folder') {
+          newChildren.push(child)
+        }
+      }
+      return { ...f, children: newChildren }
+    })
+
+    // 2. 去重视频节点
     const seen = new Map<string, boolean>()
     let hasDup = false
-    for (const f of projectFiles) {
+    for (const f of files) {
       if (f.type === 'video') {
         const baseName = f.name.replace(/\.[^.]+$/, '')
         if (seen.has(baseName)) {
@@ -43,14 +65,14 @@ export default function App() {
       }
     }
     if (hasDup) {
+      needUpdate = true
       console.log('[App] Detected duplicate video nodes, deduplicating...')
-      const deduped: typeof projectFiles = []
+      const deduped: typeof files = []
       const seenNames = new Set<string>()
-      for (const f of projectFiles) {
+      for (const f of files) {
         if (f.type === 'video') {
           const baseName = f.name.replace(/\.[^.]+$/, '')
           if (seenNames.has(baseName)) {
-            // 合并 children 到第一个出现的节点
             const existing = deduped.find(
               (d) => d.type === 'video' && d.name.replace(/\.[^.]+$/, '') === baseName
             )
@@ -62,13 +84,40 @@ export default function App() {
                 }
               }
             }
-            continue // 跳过重复节点
+            continue
           }
           seenNames.add(baseName)
         }
         deduped.push(f)
       }
-      setProjectFiles(deduped)
+      files = deduped
+    }
+
+    // 3. 清理根级别的 folder 节点（上次修改遗留的）
+    const beforeLen = files.length
+    files = files.filter((f) => f.type !== 'folder')
+    if (files.length !== beforeLen) needUpdate = true
+
+    // 4. 清理非容器节点（clip/summary/subtitle）的 children，这些节点不应该有子项
+    files = files.map((f) => {
+      if (f.type !== 'video' || !f.children) return f
+      const newChildren = f.children.map((child) => {
+        // clip、summary、subtitle 类型节点不应该有 children
+        if (['clip', 'summary', 'subtitle'].includes(child.type) && child.children) {
+          return { ...child, children: undefined }
+        }
+        return child
+      })
+      // 检查是否有变化
+      if (JSON.stringify(newChildren) !== JSON.stringify(f.children)) {
+        needUpdate = true
+      }
+      return { ...f, children: newChildren }
+    })
+
+    if (needUpdate) {
+      console.log('[App] Cleaned up legacy data')
+      setProjectFiles(files)
     }
   }, []) // 仅 mount 时执行一次
 
@@ -114,25 +163,20 @@ export default function App() {
             addVideo(newVideoNode)
             videoNode = newVideoNode
             videoNodeMap.set(videoName, newVideoNode)
+          } else if (videoNode.children && videoNode.children.length > 0) {
+            // 如果视频节点已有 children（之前已同步过或用户管理过），跳过磁盘同步
+            // 避免用户手动删除节点后，重启又被磁盘扫描重新添加回来
+            continue
           }
 
-          // 检查该 video 下是否已有 folderPath 对应的 folder 节点
-          const folderId = `folder-disk-${dateStr}-${videoName}`
-          const existingFolder = videoNode.children?.find(
-            (c: any) => c.path === folderPath || c.id === folderId
-          )
-          if (existingFolder) continue // 已存在，跳过
-
-          // 构建 folder 子节点
-          const folderChildren: any[] = []
-
+          // 直接将子节点添加到视频下，不再创建时间文件夹
           // 添加 clips
           for (const clip of clips) {
             // 从文件名提取标题：如 "01_巴菲特收购汽车经销商集团.mp4"
             const title = clip.name
               .replace(/^\d+_/, '')
               .replace(/\.mp4$/, '')
-            folderChildren.push({
+            addChildToVideo(videoNode.id, {
               id: `disk-clip-${dateStr}-${videoName}-${clip.name}`,
               name: title || clip.name,
               type: 'clip',
@@ -144,7 +188,7 @@ export default function App() {
 
           // 添加 summaries
           if (summaries.length > 0) {
-            folderChildren.push({
+            addChildToVideo(videoNode.id, {
               id: `disk-summary-${dateStr}-${videoName}`,
               name: `精华版 (${summaries.length}段)`,
               type: 'summary',
@@ -156,7 +200,7 @@ export default function App() {
 
           // 添加转写文本
           if (transcriptPath) {
-            folderChildren.push({
+            addChildToVideo(videoNode.id, {
               id: `disk-transcript-${dateStr}-${videoName}`,
               name: '转写文本',
               type: 'subtitle',
@@ -165,19 +209,6 @@ export default function App() {
               createdAt: Date.now()
             })
           }
-
-          // 格式化时间显示
-          const timeStr = dateStr // 如 "2026-03-12"
-
-          addChildToVideo(videoNode.id, {
-            id: folderId,
-            name: timeStr,
-            type: 'folder',
-            path: folderPath,
-            children: folderChildren,
-            status: 'done',
-            createdAt: Date.now()
-          })
         }
       } catch (err) {
         console.error('[App] Failed to scan disk history:', err)
@@ -189,19 +220,27 @@ export default function App() {
 
   // 目录树构建已由 ProcessingPage.finishWithTask 统一处理（含 folder 嵌套），此处不再需要
 
-  // 监听 Electron 任务进度 — 仅更新进度状态，不自动跳转
-  // 跳转逻辑由 ProcessingPage 统一控制，避免重复跳转
+  // 监听 Electron 任务进度 — 全局监听，按 taskId 分发到 runningTasks
+  // 无论用户在哪个 Tab，后台任务的进度都会被持续更新
   useEffect(() => {
     if (typeof window.electronAPI === 'undefined') return
 
-    console.log('[App] Registering global onTaskProgress listener, currentTask:', currentTask?.id)
+    console.log('[App] Registering global onTaskProgress listener')
     const cleanup = window.electronAPI.onTaskProgress((_taskId: string, progress: any) => {
       console.log('[App] >>> onTaskProgress received:', _taskId, progress?.stage, progress?.stageIndex, progress?.stageProgress)
-      updateProgress(progress)
+      // 更新 runningTasks Map（后台任务）
+      const state = useTaskStore.getState()
+      if (state.runningTasks.has(_taskId)) {
+        updateRunningTaskProgress(_taskId, progress)
+      }
+      // 同时更新 currentTask（如果是当前活动 tab 的任务）
+      if (state.currentTask?.id === _taskId) {
+        updateProgress(progress)
+      }
     })
 
     return cleanup
-  }, [currentTask?.id])
+  }, []) // 只注册一次，不随 currentTask 变化
 
 
 
@@ -210,7 +249,7 @@ export default function App() {
       case 'import':
         return <ImportPage />
       case 'processing':
-        return <ProcessingPage />
+        return <ProcessingPage key={currentTask?.id || 'no-task'} />
       case 'results':
         return <ResultsPage />
       default:

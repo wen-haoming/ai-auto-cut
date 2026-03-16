@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef } from 'react'
-import { Upload, Film } from 'lucide-react'
+import { Plus, Upload } from 'lucide-react'
 
 interface UploadHeroProps {
   onVideoSelected: (path: string) => void
@@ -54,38 +54,37 @@ export function UploadHero({ onVideoSelected }: UploadHeroProps) {
   }
 
   return (
-    <div className="w-full max-w-md">
+    <div className="w-full">
       <div
         className={`
-          panel-card flex flex-col items-center justify-center py-14 px-6 cursor-pointer transition-all duration-150
+          flex flex-col items-center justify-center py-12 px-8 cursor-pointer transition-all duration-200
+          rounded-xl border-2 border-dashed
           ${isDragging
-            ? 'border-brand-blue bg-brand-blue/5'
-            : 'hover:border-surface-500 hover:bg-surface-800'}
+            ? 'border-brand-blue bg-brand-blue/6 shadow-[0_0_40px_rgba(41,204,255,0.1)]'
+            : 'border-surface-600 hover:border-surface-500 bg-surface-800/40 hover:bg-surface-800/60'}
         `}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         onClick={handleClick}
       >
-        <div className={`
-          w-10 h-10 rounded flex items-center justify-center mb-3 transition-colors duration-150
-          ${isDragging ? 'bg-brand-blue/15 text-brand-blue' : 'bg-surface-700 text-text-muted'}
-        `}>
-          {isDragging ? <Upload className="w-5 h-5" /> : <Film className="w-5 h-5" />}
+        {/* 图标 + 标题 — 参考剪映风格 */}
+        <div className="flex items-center gap-2.5 mb-3">
+          <div className={`
+            w-7 h-7 rounded-full flex items-center justify-center transition-all duration-200
+            ${isDragging ? 'bg-brand-blue text-white' : 'bg-brand-blue text-white'}
+          `}>
+            {isDragging ? <Upload className="w-3.5 h-3.5" /> : <Plus className="w-4 h-4" strokeWidth={2.5} />}
+          </div>
+          <span className="text-base font-medium text-text-primary">
+            {isDragging ? '松开导入' : '导入'}
+          </span>
         </div>
 
-        <p className="text-sm text-text-primary mb-0.5">
-          {isDragging ? '松开导入' : '拖拽视频到此处'}
+        {/* 描述文字 */}
+        <p className="text-xs text-text-muted">
+          视频、音频、图片，支持 <span className="text-brand-blue">拖拽导入</span>
         </p>
-        <p className="text-2xs text-text-muted mb-3">或点击选择文件</p>
-
-        <div className="flex items-center gap-1.5">
-          {['MP4', 'MKV', 'AVI', 'MOV', 'WebM'].map((fmt) => (
-            <span key={fmt} className="text-2xs text-text-dim px-1 py-0.5 rounded-sm bg-surface-750">
-              {fmt}
-            </span>
-          ))}
-        </div>
       </div>
 
       <input ref={fileInputRef} type="file" accept="video/*" className="hidden" onChange={handleFileChange} />

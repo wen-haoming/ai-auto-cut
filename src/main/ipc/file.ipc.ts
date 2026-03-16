@@ -1,6 +1,7 @@
-import { ipcMain, dialog, shell } from 'electron'
+import { ipcMain, dialog, shell, BrowserWindow } from 'electron'
 import { IPC_CHANNELS } from '@shared/types/task'
 import ffmpeg from 'fluent-ffmpeg'
+import { downloadVideo, getVideoInfo, isSupportedVideoUrl } from '../services/download.service'
 
 export function registerFileIPC(): void {
   // 选择视频文件
@@ -228,5 +229,49 @@ export function registerFileIPC(): void {
     }
 
     return results
+  })
+
+  // ========== 视频下载（yt-dlp） ==========
+
+  // 获取视频信息（标题、时长）
+  ipcMain.handle(IPC_CHANNELS.DOWNLOAD_GET_INFO, async (_event, url: string) => {
+    if (!isSupportedVideoUrl(url)) {
+      return { success: false, error: '不支持的链接，请输入 B 站或 YouTube 视频链接' }
+    }
+    try {
+      const info = await getVideoInfo(url)
+      return { success: true, ...info }
+    } catch (err: any) {
+      return { success: false, error: err.message }
+    }
+  })
+
+  // 开始下载视频
+  ipcMain.handle(IPC_CHANNELS.DOWNLOAD_START, async (_event, url: string) => {
+    if (!isSupportedVideoUrl(url)) {
+      return { success: false, error: '不支持的链接' }
+    }
+
+    const win = BrowserWindow.getAllWindows()[0]
+
+    try {
+      const result = await downloadVideo(url, (pct, msg) => {
+        // 通过 IPC 发送进度给渲染进程
+        if (win && !win.isDestroyed()) {
+          win.webContents.send(IPC_CHANNELS.DOWNLOAD_PROGRESS, pct, msg)
+        }
+      })
+
+      // 下载成功，通知渲染进程
+      if (win && !win.isDestroyed()) {
+        win.webContents.send(IPC_CHANNELS.DOWNLOAD_COMPLETE, result)
+      }
+      return result
+    } catch (err: any) {
+      if (win && !win.isDestroyed()) {
+        win.webContents.send(IPC_CHANNELS.DOWNLOAD_ERROR, err.message)
+      }
+      return { success: false, error: err.message }
+    }
   })
 }

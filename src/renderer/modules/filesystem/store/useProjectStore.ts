@@ -51,6 +51,9 @@ interface ProjectStore {
   /** 给某个视频添加子节点（切片/浓缩版） */
   addChildToVideo: (videoId: string, child: ProjectFileNode) => void
 
+  /** 清除视频的所有子节点（重新分析前调用） */
+  clearVideoChildren: (videoId: string) => void
+
   /** 移除节点 */
   removeNode: (nodeId: string) => void
 
@@ -107,6 +110,16 @@ export const useProjectStore = create<ProjectStore>((set) => ({
       ])
       saveToStorage(newFiles, newExpanded)
       return { projectFiles: newFiles, expandedIds: newExpanded }
+    }),
+
+  clearVideoChildren: (videoId) =>
+    set((s) => {
+      const newFiles = s.projectFiles.map((f) => {
+        if (f.id !== videoId) return f
+        return { ...f, children: [] }
+      })
+      saveToStorage(newFiles, s.expandedIds)
+      return { projectFiles: newFiles }
     }),
 
   removeNode: (nodeId) =>

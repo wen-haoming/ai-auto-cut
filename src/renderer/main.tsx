@@ -12,20 +12,20 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
       theme={{
         algorithm: theme.darkAlgorithm,
         token: {
-          colorPrimary: '#1677FF',
-          colorBgBase: '#141414',
-          colorBgContainer: '#1F1F1F',
-          colorBgElevated: '#252525',
-          colorBorder: '#303030',
-          colorBorderSecondary: '#252525',
-          colorText: 'rgba(255, 255, 255, 0.88)',
-          colorTextSecondary: 'rgba(255, 255, 255, 0.65)',
-          colorTextTertiary: 'rgba(255, 255, 255, 0.45)',
-          colorSuccess: '#52C41A',
-          colorWarning: '#FAAD14',
-          colorError: '#FF4D4F',
-          colorInfo: '#1677FF',
-          borderRadius: 3,
+          colorPrimary: '#29CCFF',
+          colorBgBase: '#121212',
+          colorBgContainer: '#252525',
+          colorBgElevated: '#2A2A2A',
+          colorBorder: '#333333',
+          colorBorderSecondary: '#303030',
+          colorText: '#FFFFFF',
+          colorTextSecondary: 'rgba(255, 255, 255, 0.60)',
+          colorTextTertiary: '#A1A1A1',
+          colorSuccess: '#34C759',
+          colorWarning: '#FF9F0A',
+          colorError: '#FF453A',
+          colorInfo: '#29CCFF',
+          borderRadius: 4,
           fontSize: 12,
           fontFamily: '-apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", system-ui, sans-serif',
           controlHeight: 28,
@@ -37,17 +37,21 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
             controlHeight: 26,
             controlHeightSM: 22,
             fontSize: 12,
-            borderRadius: 3
+            borderRadius: 4,
+            colorPrimary: '#FFFFFF',
+            colorPrimaryHover: 'rgba(255, 255, 255, 0.90)',
+            colorPrimaryActive: 'rgba(255, 255, 255, 0.75)',
+            primaryColor: '#000000'
           },
           Input: {
             controlHeight: 26,
             fontSize: 12,
-            borderRadius: 3
+            borderRadius: 4
           },
           Select: {
             controlHeight: 26,
             fontSize: 12,
-            borderRadius: 3
+            borderRadius: 4
           },
           Switch: {
             trackHeight: 16,
@@ -59,13 +63,13 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
             horizontalItemPaddingSM: '4px 0'
           },
           Modal: {
-            borderRadiusLG: 6
+            borderRadiusLG: 8
           },
           Drawer: {
             fontSize: 12
           },
           Progress: {
-            defaultColor: '#1677FF'
+            defaultColor: '#29CCFF'
           }
         }
       }}

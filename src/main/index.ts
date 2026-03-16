@@ -68,9 +68,9 @@ app.whenReady().then(() => {
 
   createWindow()
 
-  // 异步预加载 faster-whisper 模型（不阻塞窗口显示）
+  // 异步检查 whisper.cpp 可用性（不阻塞窗口显示）
   preloadWhisperModel('base').catch((err) => {
-    console.warn('[main] Whisper 模型预加载失败:', err)
+    console.warn('[main] whisper.cpp 检查失败:', err)
   })
 
   app.on('activate', () => {

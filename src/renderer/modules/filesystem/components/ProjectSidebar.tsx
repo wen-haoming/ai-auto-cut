@@ -1,5 +1,5 @@
 import { useProjectStore } from '../store/useProjectStore'
-import { useTaskStore } from '../store/useTaskStore'
+import { useTaskStore } from '../../../store/useTaskStore'
 import { formatDuration, formatTime } from '@shared/utils/timecode'
 import {
   Film,
@@ -17,9 +17,12 @@ import {
   ExternalLink,
   Captions,
   Download,
-  Clock
+  Clock,
+  Link,
+  X,
+  Loader2
 } from 'lucide-react'
-import { Dropdown, Tooltip, message, Modal } from 'antd'
+import { Dropdown, Tooltip, message, Modal, Progress } from 'antd'
 import type { ProjectFileNode, ProjectNodeType } from '@shared/types/settings'
 import { useCallback, useRef, useState, useEffect } from 'react'
 
@@ -57,7 +60,7 @@ function getStatusDot(status?: string) {
 function FileTreeNode({ node, depth = 0, parentFolderId }: { node: ProjectFileNode; depth?: number; parentFolderId?: string }) {
   const { selectedNodeId, setSelectedNodeId, expandedIds, toggleExpanded, removeNode } =
     useProjectStore()
-  const { setCurrentPage, setPreviewTime, setPreviewClipRange, setCurrentTask, loadTaskFromHistory } = useTaskStore()
+  const { setCurrentPage, setPreviewTime, setPreviewClipRange, setCurrentTask, loadTaskFromHistory, openTab, openTabs, activeTabId, currentPage: storePage } = useTaskStore()
   const isSelected = selectedNodeId === node.id
   const isExpanded = expandedIds.has(node.id)
   const hasChildren = node.children && node.children.length > 0
@@ -78,54 +81,102 @@ function FileTreeNode({ node, depth = 0, parentFolderId }: { node: ProjectFileNo
           if (hasChildren || isVideo || isFolder) {
             toggleExpanded(node.id)
           }
+
+          // 判断当前活动 tab 是否正在分析中
+          const activeTab = openTabs.find((t) => t.id === activeTabId)
+          const isActiveTabProcessing = activeTab?.page === 'processing' || storePage === 'processing'
+
           // 点击 video 节点时：跳转到 import 页面，自动加载该视频
           if (node.type === 'video') {
-            setCurrentPage('import')
+            if (isActiveTabProcessing) {
+              // 当前 tab 正在分析，新开 tab
+              openTab({
+                id: `video-${node.id}-${Date.now()}`,
+                label: node.name,
+                page: 'import',
+                taskId: null,
+                videoPath: node.path || null
+              })
+            } else {
+              setCurrentPage('import')
+            }
           }
           // 点击 folder 节点（历史记录）时：恢复历史任务并跳转到结果页
           if (node.type === 'folder') {
-            // folder id 格式: folder-{taskId}
             const taskId = node.id.replace('folder-', '')
             const historyTask = loadTaskFromHistory(taskId)
             if (historyTask) {
-              setCurrentTask(historyTask)
-              setCurrentPage('results')
+              if (isActiveTabProcessing) {
+                openTab({
+                  id: `result-${taskId}-${Date.now()}`,
+                  label: historyTask.videoMeta?.fileName || node.name,
+                  page: 'results',
+                  taskId: historyTask.id,
+                  videoPath: historyTask.videoMeta?.filePath || null
+                })
+              } else {
+                setCurrentTask(historyTask)
+                setCurrentPage('results')
+              }
             }
           }
           // 点击切片/精华版时跳转到 results 页并设置播放范围
           if (node.type === 'clip' || node.type === 'summary') {
-            // 有 startTime 的切片（来自历史任务）：播放原始视频的对应片段
             if (node.startTime !== undefined) {
-              // 先恢复父级 folder 对应的历史任务
               const folderId = parentFolderId || node.parentId
+              let historyTask = null as any
               if (folderId) {
                 const taskId = folderId.replace('folder-', '')
-                const historyTask = loadTaskFromHistory(taskId)
-                if (historyTask) {
-                  setCurrentTask(historyTask)
-                }
+                historyTask = loadTaskFromHistory(taskId)
               }
-              setPreviewTime(node.startTime)
-              if (node.endTime !== undefined) {
-                setPreviewClipRange({ start: node.startTime, end: node.endTime })
+
+              if (isActiveTabProcessing && historyTask) {
+                openTab({
+                  id: `clip-${node.id}-${Date.now()}`,
+                  label: historyTask.videoMeta?.fileName || node.name,
+                  page: 'results',
+                  taskId: historyTask.id,
+                  videoPath: historyTask.videoMeta?.filePath || null
+                })
+                // 延迟一帧设置预览时间，等新 tab 激活后
+                setTimeout(() => {
+                  setPreviewTime(node.startTime!)
+                  if (node.endTime !== undefined) {
+                    setPreviewClipRange({ start: node.startTime!, end: node.endTime })
+                  }
+                }, 0)
               } else {
-                setPreviewClipRange(null)
+                if (historyTask) setCurrentTask(historyTask)
+                setPreviewTime(node.startTime)
+                if (node.endTime !== undefined) {
+                  setPreviewClipRange({ start: node.startTime, end: node.endTime })
+                } else {
+                  setPreviewClipRange(null)
+                }
+                setCurrentPage('results')
               }
-              setCurrentPage('results')
             } else if (node.path) {
-              // 没有 startTime 的切片（磁盘扫描来的已导出视频）：直接播放切片文件
-              // 先恢复父级 folder 对应的历史任务（如果有的话）
               const folderId = parentFolderId || node.parentId
+              let historyTask = null as any
               if (folderId) {
                 const taskId = folderId.replace('folder-', '')
-                const historyTask = loadTaskFromHistory(taskId)
-                if (historyTask) {
-                  setCurrentTask(historyTask)
-                }
+                historyTask = loadTaskFromHistory(taskId)
               }
-              setPreviewClipRange(null)
-              setPreviewTime(0)
-              setCurrentPage('results')
+
+              if (isActiveTabProcessing && historyTask) {
+                openTab({
+                  id: `clip-${node.id}-${Date.now()}`,
+                  label: historyTask.videoMeta?.fileName || node.name,
+                  page: 'results',
+                  taskId: historyTask.id,
+                  videoPath: historyTask.videoMeta?.filePath || null
+                })
+              } else {
+                if (historyTask) setCurrentTask(historyTask)
+                setPreviewClipRange(null)
+                setPreviewTime(0)
+                setCurrentPage('results')
+              }
             }
           }
           // 点击字幕节点时：如果有文件路径则打开，否则跳转到结果页字幕 Tab
@@ -362,11 +413,111 @@ function FileTreeNode({ node, depth = 0, parentFolderId }: { node: ProjectFileNo
 }
 
 export function ProjectSidebar() {
-  const { sidebarOpen, projectFiles, addVideo } = useProjectStore()
+  const { projectFiles, addVideo } = useProjectStore()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const sidebarRef = useRef<HTMLDivElement>(null)
-  const [sidebarWidth, setSidebarWidth] = useState(192) // 默认 w-48 = 192px
-  const isResizingRef = useRef(false)
+
+  // URL 下载状态
+  const [showUrlInput, setShowUrlInput] = useState(false)
+  const [urlValue, setUrlValue] = useState('')
+  const [downloading, setDownloading] = useState(false)
+  const [downloadProgress, setDownloadProgress] = useState(0)
+  const [downloadMsg, setDownloadMsg] = useState('')
+  const urlInputRef = useRef<HTMLInputElement>(null)
+
+  // 判断是否为支持的视频链接
+  const isSupportedUrl = (url: string) => {
+    if (!url) return false
+    const t = url.trim()
+    return (
+      /bilibili\.com\/video\//i.test(t) ||
+      /b23\.tv\//i.test(t) ||
+      /youtube\.com\/watch/i.test(t) ||
+      /youtu\.be\//i.test(t) ||
+      /youtube\.com\/shorts\//i.test(t)
+    )
+  }
+
+  // 监听下载进度/完成/错误
+  useEffect(() => {
+    if (!downloading) return
+    let unsubProgress: (() => void) | undefined
+    let unsubComplete: (() => void) | undefined
+    let unsubError: (() => void) | undefined
+
+    if (electronAPI.onDownloadProgress) {
+      unsubProgress = electronAPI.onDownloadProgress((pct: number, msg: string) => {
+        setDownloadProgress(pct)
+        setDownloadMsg(msg)
+      })
+    }
+    if (electronAPI.onDownloadComplete) {
+      unsubComplete = electronAPI.onDownloadComplete((result: any) => {
+        setDownloading(false)
+        setDownloadProgress(100)
+        setDownloadMsg('下载完成！')
+        setShowUrlInput(false)
+        setUrlValue('')
+
+        // 自动添加到媒体列表
+        if (result?.filePath) {
+          addVideo({
+            id: `video-${Date.now()}`,
+            name: result.fileName || result.filePath.split('/').pop() || 'download.mp4',
+            type: 'video',
+            path: result.filePath,
+            children: [],
+            createdAt: Date.now()
+          })
+          message.success(`下载完成：${result.title || result.fileName}`)
+        }
+      })
+    }
+    if (electronAPI.onDownloadError) {
+      unsubError = electronAPI.onDownloadError((errMsg: string) => {
+        setDownloading(false)
+        setDownloadProgress(0)
+        setDownloadMsg('')
+        message.error(`下载失败：${errMsg}`)
+      })
+    }
+
+    return () => {
+      unsubProgress?.()
+      unsubComplete?.()
+      unsubError?.()
+    }
+  }, [downloading, addVideo])
+
+  // 提交下载
+  const handleDownload = useCallback(async () => {
+    const url = urlValue.trim()
+    if (!url) return
+    if (!isSupportedUrl(url)) {
+      message.warning('请输入 B 站或 YouTube 视频链接')
+      return
+    }
+    if (!electronAPI?.downloadStart) {
+      message.error('下载功能不可用')
+      return
+    }
+
+    setDownloading(true)
+    setDownloadProgress(0)
+    setDownloadMsg('正在启动下载...')
+
+    try {
+      const result = await electronAPI.downloadStart(url)
+      if (!result.success) {
+        setDownloading(false)
+        message.error(result.error || '下载失败')
+      }
+      // 成功时由 onDownloadComplete 回调处理
+    } catch (err: any) {
+      setDownloading(false)
+      message.error(`下载失败: ${err.message}`)
+    }
+  }, [urlValue])
 
   const handleAddVideo = useCallback(async () => {
     if (typeof window.electronAPI !== 'undefined') {
@@ -425,56 +576,105 @@ export function ProjectSidebar() {
     [addVideo]
   )
 
-  // 拖拽调整宽度
-  const handleMouseDown = useCallback((e: React.MouseEvent) => {
-    e.preventDefault()
-    isResizingRef.current = true
-    const startX = e.clientX
-    const startWidth = sidebarWidth
-
-    const handleMouseMove = (e: MouseEvent) => {
-      if (!isResizingRef.current) return
-      const delta = e.clientX - startX
-      const newWidth = Math.max(160, Math.min(400, startWidth + delta))
-      setSidebarWidth(newWidth)
-    }
-
-    const handleMouseUp = () => {
-      isResizingRef.current = false
-      document.removeEventListener('mousemove', handleMouseMove)
-      document.removeEventListener('mouseup', handleMouseUp)
-      document.body.style.cursor = ''
-      document.body.style.userSelect = ''
-    }
-
-    document.addEventListener('mousemove', handleMouseMove)
-    document.addEventListener('mouseup', handleMouseUp)
-    document.body.style.cursor = 'col-resize'
-    document.body.style.userSelect = 'none'
-  }, [sidebarWidth])
-
-  if (!sidebarOpen) return null
-
   return (
     <div
       ref={sidebarRef}
-      className="border-r border-surface-700 bg-surface-850 flex flex-col shrink-0 h-full relative"
-      style={{ width: `${sidebarWidth}px` }}
+      className="bg-surface-850 rounded-lg flex flex-col h-full w-full overflow-hidden"
       onDragOver={(e) => { e.preventDefault(); e.stopPropagation() }}
       onDrop={handleDrop}
     >
       {/* 标题 */}
       <div className="flex items-center justify-between px-3 h-9 border-b border-surface-700 shrink-0">
         <span className="text-xs font-medium text-text-muted uppercase tracking-wider">媒体</span>
-        <Tooltip title="添加视频" mouseEnterDelay={0.5}>
-          <button
-            onClick={handleAddVideo}
-            className="p-1 rounded-sm hover:bg-surface-700 text-text-muted hover:text-text-secondary cursor-pointer bg-transparent border-none"
-          >
-            <Plus className="w-3.5 h-3.5" />
-          </button>
-        </Tooltip>
+        <div className="flex items-center gap-0.5">
+          <Tooltip title="从链接下载" mouseEnterDelay={0.5}>
+            <button
+              onClick={() => {
+                setShowUrlInput(!showUrlInput)
+                setTimeout(() => urlInputRef.current?.focus(), 100)
+              }}
+              className={`p-1 rounded-sm hover:bg-surface-700 cursor-pointer bg-transparent border-none ${
+                showUrlInput ? 'text-brand-blue' : 'text-text-muted hover:text-text-secondary'
+              }`}
+            >
+              <Link className="w-3.5 h-3.5" />
+            </button>
+          </Tooltip>
+          <Tooltip title="添加视频" mouseEnterDelay={0.5}>
+            <button
+              onClick={handleAddVideo}
+              className="p-1 rounded-sm hover:bg-surface-700 text-text-muted hover:text-text-secondary cursor-pointer bg-transparent border-none"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+          </Tooltip>
+        </div>
       </div>
+
+      {/* URL 下载输入区域 */}
+      {showUrlInput && (
+        <div className="px-2 py-2 border-b border-surface-700 shrink-0 space-y-1.5">
+          <div className="flex items-center gap-1">
+            <input
+              ref={urlInputRef}
+              type="text"
+              value={urlValue}
+              onChange={(e) => setUrlValue(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !downloading) handleDownload()
+                if (e.key === 'Escape') { setShowUrlInput(false); setUrlValue('') }
+              }}
+              placeholder="粘贴 B站/YouTube 链接..."
+              disabled={downloading}
+              className="flex-1 h-7 px-2 text-xs bg-surface-800 border border-surface-600 rounded text-text-primary placeholder:text-text-dim focus:border-brand-blue focus:outline-none disabled:opacity-50"
+            />
+            {!downloading ? (
+              <button
+                onClick={handleDownload}
+                disabled={!urlValue.trim()}
+                className="h-7 px-2.5 rounded text-xs font-medium bg-brand-blue text-white hover:bg-brand-blue/80 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer border-none shrink-0"
+              >
+                下载
+              </button>
+            ) : (
+              <button
+                className="h-7 w-7 flex items-center justify-center rounded bg-transparent border border-surface-600 text-text-dim cursor-not-allowed shrink-0"
+                disabled
+              >
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              </button>
+            )}
+            <button
+              onClick={() => { if (!downloading) { setShowUrlInput(false); setUrlValue('') } }}
+              className="h-7 w-7 flex items-center justify-center rounded bg-transparent border-none text-text-dim hover:text-text-secondary cursor-pointer shrink-0"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </div>
+
+          {/* 支持的平台提示 */}
+          {!downloading && !urlValue && (
+            <p className="text-2xs text-text-dim px-0.5 m-0">
+              支持 bilibili.com · youtube.com
+            </p>
+          )}
+
+          {/* 下载进度 */}
+          {downloading && (
+            <div className="space-y-1">
+              <Progress
+                percent={Math.round(downloadProgress)}
+                size="small"
+                strokeColor="#3b82f6"
+                trailColor="rgba(255,255,255,0.06)"
+                showInfo={false}
+                className="m-0"
+              />
+              <p className="text-2xs text-text-dim m-0 truncate">{downloadMsg}</p>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* 文件树 */}
       <div className="flex-1 overflow-y-auto py-1 px-1">
@@ -505,12 +705,6 @@ export function ProjectSidebar() {
       )}
 
       <input ref={fileInputRef} type="file" accept="video/*" multiple className="hidden" onChange={handleFileChange} />
-
-      {/* 右侧拖拽手柄 */}
-      <div
-        className="absolute top-0 right-0 w-1 h-full cursor-col-resize hover:bg-brand-blue/40 active:bg-brand-blue/60 transition-colors z-10"
-        onMouseDown={handleMouseDown}
-      />
     </div>
   )
 }

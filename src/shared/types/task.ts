@@ -34,12 +34,17 @@ export interface VideoMeta {
   thumbnailPath?: string
 }
 
+/** 切片粒度等级 */
+export type ClipGranularity = 'coarse' | 'medium' | 'fine'
+
 /** 任务配置 */
 export interface TaskConfig {
   modes: ProcessMode[]
   targetDuration?: number // 精华版目标时长（秒）
   subtitleMode: SubtitleMode
   exportFormats: ExportFormat[]
+  /** 切片粒度：coarse=粗粒度(大段主题), medium=中粒度(默认), fine=细粒度(小段话题) */
+  clipGranularity?: ClipGranularity
 }
 
 /** 切片候选 */
@@ -89,6 +94,22 @@ export interface TaskProgress {
   elapsedMs: number
 }
 
+/** AI 分析日志条目 */
+export interface AILogEntry {
+  id: string
+  content: string
+  timestamp: number
+  stageIndex: number
+  isAgentStep?: boolean
+  agentStep?: number
+  agentStepTitle?: string
+  isError?: boolean
+  isToolCall?: boolean
+  toolName?: string
+  toolStatus?: 'start' | 'end' | 'error'
+  toolDetail?: string
+}
+
 /** 任务结果 */
 export interface TaskResult {
   clips: ClipCandidate[]
@@ -105,6 +126,8 @@ export interface Task {
   status: TaskStatus
   progress: TaskProgress
   result?: TaskResult
+  /** AI 分析日志 */
+  aiLogs?: AILogEntry[]
   /** 转写产物文件路径 */
   transcriptPaths?: { txt: string; json: string }
   createdAt: number
@@ -145,5 +168,12 @@ export const IPC_CHANNELS = {
   SETTINGS_SET: 'settings:set',
 
   // API 测试
-  API_TEST: 'api:test'
+  API_TEST: 'api:test',
+
+  // 视频下载
+  DOWNLOAD_START: 'download:start',
+  DOWNLOAD_GET_INFO: 'download:get-info',
+  DOWNLOAD_PROGRESS: 'download:progress',
+  DOWNLOAD_COMPLETE: 'download:complete',
+  DOWNLOAD_ERROR: 'download:error'
 } as const

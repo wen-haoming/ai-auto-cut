@@ -397,7 +397,7 @@ export function PreviewPlayer({ currentTime, videoPath, subtitle, clipRange }: P
   const displayClipDuration = isClipMode ? rangeDuration : duration
 
   return (
-    <div className="panel-card overflow-hidden h-full flex flex-col">
+    <div className="overflow-hidden h-full flex flex-col bg-surface-850 rounded-lg">
       {/* 视频区域 — 自适应填充父容器 */}
       <div className="relative flex-1 min-h-0 bg-surface-950 flex items-center justify-center">
         {videoSrc && (
@@ -458,7 +458,7 @@ export function PreviewPlayer({ currentTime, videoPath, subtitle, clipRange }: P
       </div>
 
       {/* 控制栏 */}
-      <div className="px-3 py-1.5 bg-surface-800 border-t border-surface-700 shrink-0">
+      <div className="px-3 py-1.5 bg-surface-800 shrink-0">
         {/* ====== 双轨道进度条 ====== */}
         {!trimMode && (
           <div className="space-y-1 mb-1.5">
@@ -622,9 +622,9 @@ export function PreviewPlayer({ currentTime, videoPath, subtitle, clipRange }: P
             </button>
             <button
               onClick={togglePlay}
-              className="w-6 h-6 rounded-sm bg-brand-blue flex items-center justify-center hover:bg-brand-blue/80 cursor-pointer border-none"
+              className="w-6 h-6 rounded-md bg-white flex items-center justify-center hover:bg-white/90 cursor-pointer border-none"
             >
-              {isPlaying ? <Pause className="w-3 h-3 text-white" /> : <Play className="w-3 h-3 text-white ml-px" />}
+              {isPlaying ? <Pause className="w-3 h-3 text-black" /> : <Play className="w-3 h-3 text-black ml-px" />}
             </button>
             <button onClick={() => handleSkip(5)} className="text-text-muted hover:text-text-primary cursor-pointer bg-transparent border-none p-0">
               <SkipForward className="w-3 h-3" />
