@@ -304,29 +304,50 @@ function FileTreeNode({ node, depth = 0, parentFolderId, parentVideoPath }: { no
               { key: 'open-folder', icon: <FolderOpen className="w-3.5 h-3.5" />, label: '打开文件位置', onClick: async () => {
                 if (!electronAPI?.showInFolder) return
 
-                // 1. 如果节点有文件路径，先尝试直接打开
-                if (node.path) {
-                  const result = await electronAPI.showInFolder(node.path)
-                  if (result?.success) return
-                }
+                try {
+                  // 1. 如果节点有文件路径，先尝试直接打开
+                  if (node.path) {
+                    const result = await electronAPI.showInFolder(node.path)
+                    if (result?.success) return
+                  }
 
-                // 2. fallback: 通过当前任务或历史任务获取 outputDir
-                const state = useTaskStore.getState()
-                const currentTask = state.currentTask
-                let outputDir = currentTask?.outputDir
+                  // 2. fallback: 通过当前任务或历史任务获取 outputDir
+                  const state = useTaskStore.getState()
+                  let outputDir = state.currentTask?.outputDir
 
-                // 3. 如果当前任务没有 outputDir，从历史任务中通过父视频路径查找
-                if (!outputDir && parentVideoPath) {
-                  const matched = state.taskHistory
-                    .filter((t: any) => t.videoMeta?.filePath === parentVideoPath && t.outputDir)
-                    .sort((a: any, b: any) => (b.updatedAt || 0) - (a.updatedAt || 0))
-                  outputDir = matched[0]?.outputDir
-                }
+                  // 3. 从历史任务中通过父视频路径查找 outputDir
+                  if (!outputDir && parentVideoPath) {
+                    const matched = state.taskHistory
+                      .filter((t: any) => t.videoMeta?.filePath === parentVideoPath && t.outputDir)
+                      .sort((a: any, b: any) => (b.updatedAt || 0) - (a.updatedAt || 0))
+                    outputDir = matched[0]?.outputDir
+                  }
 
-                if (outputDir) {
-                  await electronAPI.showInFolder(outputDir)
-                } else {
+                  // 4. 如果找到 outputDir，根据节点类型打开对应的子目录
+                  if (outputDir) {
+                    let targetDir = outputDir
+                    if (node.type === 'clip') {
+                      targetDir = outputDir + '/clips'
+                    } else if (node.type === 'summary') {
+                      targetDir = outputDir + '/summary'
+                    }
+                    const result = await electronAPI.showInFolder(targetDir)
+                    if (result?.success) return
+                    // 如果子目录不存在，尝试打开 outputDir 本身
+                    await electronAPI.showInFolder(outputDir)
+                    return
+                  }
+
+                  // 5. 最后的 fallback：通过父视频文件的同级目录推断输出目录
+                  if (parentVideoPath) {
+                    await electronAPI.showInFolder(parentVideoPath)
+                    return
+                  }
+
                   message.info('文件尚未导出，请先在结果页点击「导出」')
+                } catch (err) {
+                  console.error('打开文件位置失败:', err)
+                  message.error('打开文件位置失败')
                 }
               }},
               { key: 'open-file', icon: <ExternalLink className="w-3.5 h-3.5" />, label: '用默认程序打开', onClick: async () => {

@@ -289,59 +289,59 @@ async function agentStep1_SemanticAnalysis(
   sendToolCall(taskId, '读取转写文本', 'start', `${transcript.length} 个字符`)
   sendToolCall(taskId, '读取转写文本', 'end', `成功加载 ${transcript.length} 个字符`)
 
-  // 根据粒度和视频时长计算推荐话题数范围
+  // 根据粒度和视频时长计算推荐大话题数范围
   const durationMinutes = Math.ceil(videoDuration / 60)
-  const granularityConfig = {
+  // Step 1 识别大维度话题（纯按内容主题分组，不按时间均分）
+  const topicConfig = {
     coarse: {
       label: '粗粒度',
-      minTopics: Math.max(3, Math.floor(durationMinutes / 15)),
-      maxTopics: Math.max(5, Math.floor(durationMinutes / 8)),
-      maxSegmentMinutes: 15,
-      desc: '按照大的主题模块划分，每个话题可以较长（5-15分钟）'
+      minTopics: Math.max(3, Math.floor(durationMinutes / 30)),
+      maxTopics: Math.max(5, Math.floor(durationMinutes / 15)),
+      desc: '按照大的主题模块划分（如：中东局势分析、美股行情解读、芯片行业深度等），每个大话题可以很长'
     },
     medium: {
       label: '中粒度',
-      minTopics: Math.max(5, Math.floor(durationMinutes / 8)),
-      maxTopics: Math.max(8, Math.floor(durationMinutes / 4)),
-      maxSegmentMinutes: 8,
-      desc: '按照具体讨论的话题划分，每个话题通常3-8分钟'
+      minTopics: Math.max(4, Math.floor(durationMinutes / 20)),
+      maxTopics: Math.max(8, Math.floor(durationMinutes / 10)),
+      desc: '按照大的讨论主题划分，关注话题的语义完整性而非时长'
     },
     fine: {
       label: '细粒度',
-      minTopics: Math.max(8, Math.floor(durationMinutes / 5)),
-      maxTopics: Math.max(15, Math.floor(durationMinutes / 2)),
-      maxSegmentMinutes: 5,
-      desc: '按照话题内的每个子观点或论述划分，每个话题通常1-5分钟'
+      minTopics: Math.max(5, Math.floor(durationMinutes / 15)),
+      maxTopics: Math.max(10, Math.floor(durationMinutes / 8)),
+      desc: '按照讨论主题划分，粒度稍细，但仍以内容语义为边界'
     }
   }[clipGranularity]
 
-  const systemPrompt = `你是一个专业的视频内容分析专家。你的任务是阅读视频转写文本，理解内容结构，并输出一份${granularityConfig.label}的内容大纲。
+  const systemPrompt = `你是一个专业的视频内容分析专家。你的任务是阅读视频转写文本，按照**内容主题维度**识别出视频中讨论的几个大话题。
+
+⚠️ **核心要求：你必须按照「内容主题」来划分话题，而不是按「时间均分」！**
 
 视频信息：
 - 文件名：${videoFileName}
 - 总时长：${videoDuration} 秒（${durationMinutes}分钟）
-- 分析粒度：${granularityConfig.label}（${granularityConfig.desc}）
 
 你需要：
-1. 仔细阅读全部转写文本
-2. 识别话题/段落的边界和主题
-3. 转写文本中的 [MM:SS-MM:SS] 是时间戳标记，据此精确定位话题边界
-4. 分析每个话题的核心内容
-5. **重要：当一个大话题内包含多个不同的子观点、案例或论述时，必须将它们拆分为独立的话题**
-6. **单个话题的时长不应超过 ${granularityConfig.maxSegmentMinutes} 分钟，超过的必须进一步细分**
+1. 通读全部转写文本，理解视频整体脉络
+2. 识别视频中讨论了哪些**大的内容主题/板块**
+3. 每个大话题应该是一个**独立的讨论主题**，比如：一个完整的新闻事件分析、一个完整的行业深度解读、一个完整的投资策略讨论等
+4. 转写文本中的 [MM:SS-MM:SS] 是时间戳标记，据此精确定位话题的起止时间
+5. **关键：话题的长度应该由内容决定**。如果一个主题讨论了 20 分钟，那它就是一个 20 分钟的大话题，不要人为把它切成 4 个 5 分钟的片段
+6. **反面示例：不要按照 5 分钟、8 分钟等固定时长来机械划分，这样做是错误的**
 
 请先用自然语言简短描述你对视频内容的整体理解（2-3句话），然后输出 JSON：
 
 \`\`\`json
 {
-  "videoType": "视频类型（如：演讲、访谈、教程、综艺、直播等）",
+  "videoType": "视频类型（如：演讲、访谈、教程、综艺、直播、财经解读等）",
   "overallSummary": "视频整体内容简述（1-2句话）",
   "topics": [
     {
-      "topicTitle": "话题标题（要具体，体现该段的核心论点）",
+      "topicTitle": "大话题标题（要体现该段的核心主题，如：'中东局势深度分析'、'美光科技财报解读'）",
       "startTime": 起始秒数,
       "endTime": 结束秒数,
-      "coreContent": "核心内容（1-2句话，具体到讨论了什么观点/案例/数据）",
+      "coreContent": "这个大话题讨论了哪些内容（2-3句话概述）",
+      "subPoints": ["子观点1", "子观点2", "子观点3"],
       "importance": "high/medium/low"
     }
   ]
@@ -349,14 +349,13 @@ async function agentStep1_SemanticAnalysis(
 \`\`\`
 
 注意：
-- topics 必须覆盖视频全部时间范围
+- topics 必须覆盖视频全部时间范围，不能遗漏
 - 时间范围必须在 0 到 ${videoDuration} 秒之间
-- importance 根据话题的信息价值判断
-- **话题数量要求：至少 ${granularityConfig.minTopics} 个，建议 ${granularityConfig.minTopics}-${granularityConfig.maxTopics} 个**
-- **每个话题时长不超过 ${granularityConfig.maxSegmentMinutes} 分钟**
-- 如果某段内容讨论了多个不同的观点或案例，必须拆分成多个话题
-- topicTitle 要具体，不要用泛泛的描述如
-- 具体例子如"营销策略：社交媒体广告的ROI提升技巧"而非"广告策略"`
+- **大话题数量建议 ${topicConfig.minTopics}-${topicConfig.maxTopics} 个**（根据视频实际内容决定，不要硬凑数量）
+- **不要按固定时长切割！** 一个 30 分钟的完整讨论就是一个话题，一个 2 分钟的插播也是一个话题
+- 话题边界应该在「主题切换」的位置，比如：主持人说"接下来我们聊聊..."、讨论转向一个全新的领域等
+- subPoints 列出该大话题内的子观点（3-6个），便于下一步细分
+- topicTitle 要具体，如"中东战争对全球油价的冲击"而非"中东局势"，如"美光科技Q3财报深度解读"而非"财报分析"`
 
   const userPrompt = `以下是视频的语音转写文本，请分析内容结构：
 
@@ -398,53 +397,54 @@ async function agentStep2_GenerateClips(
   sendAILog(taskId, '━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
 
   // 工具调用：加载语义大纲
-  sendToolCall(taskId, '加载语义大纲', 'start', `${topics.length} 个话题`)
-  sendToolCall(taskId, '加载语义大纲', 'end', `成功加载 ${topics.length} 个话题段落`)
+  sendToolCall(taskId, '加载语义大纲', 'start', `${topics.length} 个大话题`)
+  sendToolCall(taskId, '加载语义大纲', 'end', `成功加载 ${topics.length} 个大话题段落`)
 
-  const topicsSummary = topics.map((t: any, i: number) =>
-    `${i + 1}. [${t.startTime}s-${t.endTime}s] ${t.topicTitle} (重要性: ${t.importance}) — ${t.coreContent}`
-  ).join('\n')
+  // 构建带子观点信息的大话题摘要
+  const topicsSummary = topics.map((t: any, i: number) => {
+    const subPoints = t.subPoints && Array.isArray(t.subPoints)
+      ? `\n     子观点: ${t.subPoints.join(' | ')}`
+      : ''
+    return `${i + 1}. [${t.startTime}s-${t.endTime}s] 「${t.topicTitle}」 (重要性: ${t.importance})\n     概述: ${t.coreContent}${subPoints}`
+  }).join('\n')
 
   const durationMinutes = Math.ceil(videoDuration / 60)
   const granularityConfig = {
     coarse: {
       label: '粗粒度',
-      minClips: Math.max(3, Math.floor(durationMinutes / 15)),
-      maxClips: Math.max(6, Math.floor(durationMinutes / 8)),
-      maxClipMinutes: 15,
-      mergeHint: '可以将关联紧密的相邻话题合并为一个切片'
+      splitHint: '每个大话题保持完整，只在大话题内有明显子主题时才拆分。一个大话题可以直接对应一个切片',
+      maxSubSplits: 2,  // 每个大话题最多拆成2个子切片
     },
     medium: {
       label: '中粒度',
-      minClips: Math.max(5, Math.floor(durationMinutes / 8)),
-      maxClips: Math.max(10, Math.floor(durationMinutes / 4)),
-      maxClipMinutes: 8,
-      mergeHint: '每个切片应对应一个独立话题，尽量不合并不同主题'
+      splitHint: '将每个大话题按照其内部的子观点/子话题进行拆分。每个切片应覆盖一个完整的子话题',
+      maxSubSplits: 4,  // 每个大话题最多拆成4个子切片
     },
     fine: {
       label: '细粒度',
-      minClips: Math.max(8, Math.floor(durationMinutes / 5)),
-      maxClips: Math.max(15, Math.floor(durationMinutes / 2)),
-      maxClipMinutes: 5,
-      mergeHint: '不要合并话题。如果一个话题内有多个论点，必须拆分为多个切片'
+      splitHint: '将每个大话题尽可能细分为独立的子观点、案例分析、数据论述等。每个切片应覆盖一个具体的论点',
+      maxSubSplits: 6,  // 每个大话题最多拆成6个子切片
     }
   }[clipGranularity]
 
-  const systemPrompt = `你是一个专业的视频剪辑 AI。基于上一步的内容分析结果，你需要生成精准的视频切片。
+  const systemPrompt = `你是一个专业的视频剪辑 AI。你的任务是将每个大话题拆分为更细的子切片。
+
+⚠️ **核心要求：基于大话题的内容语义来拆分子切片，不要按固定时长机械切割！**
 
 视频总时长：${videoDuration} 秒（${durationMinutes}分钟）
 切片粒度：${granularityConfig.label}
 
-上一步分析出的内容大纲：
+上一步识别出的大话题：
 ${topicsSummary}
 
 你的任务：
-1. 基于上述大纲，将视频拆分成独立的切片
-2. 每个切片应该是一个完整的、有意义的内容段落
-3. ${granularityConfig.mergeHint}
-4. 为每个切片评分（0-100），基于：内容信息密度、趣味性、独立可看性
-5. 参考原始转写文本确认时间边界的精确性
-6. **如果某个话题时长超过 ${granularityConfig.maxClipMinutes} 分钟，必须根据内容拆分成更小的切片**
+1. **逐个处理每个大话题**，将其拆分为更细的子切片
+2. 拆分依据是**内容语义**：每个子切片应该覆盖一个独立的子观点、案例分析、数据解读或论述
+3. ${granularityConfig.splitHint}
+4. 每个大话题通常拆分为 1-${granularityConfig.maxSubSplits} 个子切片（视内容丰富度而定）
+5. **短话题（<3分钟）不需要拆分，直接作为一个切片**
+6. 为每个切片评分（0-100），基于：内容信息密度、趣味性、独立可看性
+7. 参考原始转写文本确认时间边界的精确性
 
 直接输出 JSON，不需要思考过程：
 
@@ -452,10 +452,11 @@ ${topicsSummary}
 {
   "clips": [
     {
-      "title": "切片标题（简洁有吸引力，要体现具体内容而非泛泛描述）",
+      "parentTopic": "所属大话题标题",
+      "title": "切片标题（简洁有吸引力，要体现具体内容）",
       "startTime": 起始秒数,
       "endTime": 结束秒数,
-      "summary": "内容摘要（1-2句话，具体描述这段讲了什么观点/案例/结论）",
+      "summary": "内容摘要（1-2句话，具体描述讲了什么观点/案例/结论）",
       "reason": "推荐理由（为什么这段值得看）",
       "score": 0-100
     }
@@ -464,13 +465,13 @@ ${topicsSummary}
 \`\`\`
 
 注意：
-- **切片数量要求：至少 ${granularityConfig.minClips} 个，建议 ${granularityConfig.minClips}-${granularityConfig.maxClips} 个**
-- **每个切片时长不超过 ${granularityConfig.maxClipMinutes} 分钟**
+- **切片的时间范围必须在其所属大话题的时间范围内**
 - 时间范围必须在 0 到 ${videoDuration} 秒之间
 - 切片之间不要有大的时间间隔（除非确实是无意义的片段）
 - score 要有区分度，不要都给相近的分数
-- summary 和 reason 必须是具体的、与内容相关的描述，不要泛泛而谈
-- title 要具体，如「A股底部特征分析」而非「市场分析」，如「巴菲特价值投资案例」而非「投资策略讨论」`
+- **切片边界应在语义自然断点处**（如：讲完一个案例、转入下一个观点等）
+- **绝对不要按 5 分钟、8 分钟等固定时长切割！** 一个 12 分钟的深度分析可以是一个完整切片
+- title 要具体，如「美光科技Q3营收翻倍分析」而非「财报数据」，如「以色列反击军事行动全景」而非「军事行动」`
 
   const userPrompt = `原始转写文本（用于校验时间边界）：
 
@@ -494,15 +495,26 @@ ${transcript}`
       endTime,
       duration: Math.max(0, endTime - startTime),
       summary: c.summary || '',
-      reason: c.reason || '',
+      reason: c.reason || c.parentTopic || '',
       score: Math.min(100, Math.max(0, Number(c.score) || 50)),
       selected: (Number(c.score) || 50) >= 60
     }
   })
 
-  sendAILog(taskId, `✅ 切片生成完成：共 ${clips.length} 个切片`)
+  // 按大话题分组输出日志
+  sendAILog(taskId, `✅ 切片生成完成：${topics.length} 个大话题 → ${clips.length} 个切片`)
+  const clipsByTopic = new Map<string, typeof clips>()
   for (const c of clips) {
-    sendAILog(taskId, `  · [${formatSec(c.startTime)}-${formatSec(c.endTime)}] ${c.title} (★${c.score})`)
+    const raw = rawClips.find((r: any) => r.title === c.title)
+    const parent = raw?.parentTopic || '未分类'
+    if (!clipsByTopic.has(parent)) clipsByTopic.set(parent, [])
+    clipsByTopic.get(parent)!.push(c)
+  }
+  for (const [topic, topicClips] of clipsByTopic) {
+    sendAILog(taskId, `  📁 ${topic}（${topicClips.length} 个切片）`)
+    for (const c of topicClips) {
+      sendAILog(taskId, `    · [${formatSec(c.startTime)}-${formatSec(c.endTime)}] ${c.title} (★${c.score})`)
+    }
   }
 
   return clips
