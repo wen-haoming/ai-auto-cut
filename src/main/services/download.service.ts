@@ -66,6 +66,12 @@ export async function getVideoInfo(url: string): Promise<{ title: string; durati
 
   return new Promise((resolve, reject) => {
     const args = ['--no-download', '--print', '%(title)s\n%(duration)s', '--no-warnings', url.trim()]
+
+    // B 站 / YouTube 都需要浏览器 cookie 进行身份验证
+    if (/bilibili\.com|b23\.tv|youtube\.com|youtu\.be/i.test(url)) {
+      args.unshift('--cookies-from-browser', 'chrome')
+    }
+
     const proc = spawn(ytdlp, args, { stdio: ['ignore', 'pipe', 'pipe'] })
     let stdout = ''
     let stderr = ''
@@ -119,8 +125,8 @@ export async function downloadVideo(
       url.trim()
     ]
 
-    // B 站尝试使用浏览器 cookie 获取高清晰度
-    if (/bilibili\.com|b23\.tv/i.test(url)) {
+    // B 站 / YouTube 都需要浏览器 cookie 进行身份验证
+    if (/bilibili\.com|b23\.tv|youtube\.com|youtu\.be/i.test(url)) {
       args.unshift('--cookies-from-browser', 'chrome')
     }
 

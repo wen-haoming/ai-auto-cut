@@ -68,9 +68,9 @@ app.whenReady().then(() => {
 
   createWindow()
 
-  // 异步检查 whisper.cpp 可用性（不阻塞窗口显示）
-  preloadWhisperModel('base').catch((err) => {
-    console.warn('[main] whisper.cpp 检查失败:', err)
+  // 异步检查 sherpa-onnx 模型可用性（不阻塞窗口显示）
+  preloadWhisperModel('sensevoice').catch((err) => {
+    console.warn('[main] sherpa-onnx 模型检查失败:', err)
   })
 
   app.on('activate', () => {

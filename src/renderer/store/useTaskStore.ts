@@ -74,6 +74,7 @@ const storedTaskHistory = loadTaskHistory()
  */
 function initTabState(tabs: TaskTab[], activeTabId: string, taskHistory: Task[]) {
   // 修复 processing tab：重启后运行中的任务已丢失
+  const taskIdsToRemove: string[] = []
   const fixedTabs = tabs.map((tab) => {
     if (tab.page === 'processing' && tab.taskId) {
       // 如果任务在历史中且已完成，降级到 results
@@ -81,16 +82,24 @@ function initTabState(tabs: TaskTab[], activeTabId: string, taskHistory: Task[])
       if (hist && (hist.status === 'review' || hist.status === 'exported')) {
         return { ...tab, page: 'results' as AppPage }
       }
-      // 否则降级到 import（运行中任务重启后已丢失）
-      return { ...tab, page: 'import' as AppPage }
+      // 否则降级到 import（运行中任务重启后已丢失），同时清除关联的 taskId
+      if (tab.taskId) taskIdsToRemove.push(tab.taskId)
+      return { ...tab, page: 'import' as AppPage, taskId: null }
     }
     return tab
   })
 
+  // 清除未完成任务的历史记录
+  let cleanedHistory = taskHistory
+  if (taskIdsToRemove.length > 0) {
+    cleanedHistory = taskHistory.filter((t) => !taskIdsToRemove.includes(t.id))
+    saveTaskHistory(cleanedHistory)
+  }
+
   // 恢复活动 tab 的任务数据
   const activeTab = fixedTabs.find((t) => t.id === activeTabId) || fixedTabs[0]
   const task = activeTab?.taskId
-    ? taskHistory.find((t) => t.id === activeTab.taskId) || null
+    ? cleanedHistory.find((t) => t.id === activeTab.taskId) || null
     : null
 
   // 如果 fixedTabs 有变化，同步到 localStorage
@@ -104,7 +113,8 @@ function initTabState(tabs: TaskTab[], activeTabId: string, taskHistory: Task[])
     currentPage: activeTab?.page || 'import',
     currentTask: task,
     videoMeta: task?.videoMeta || null,
-    videoPath: activeTab?.videoPath || task?.videoMeta?.filePath || null
+    videoPath: activeTab?.videoPath || task?.videoMeta?.filePath || null,
+    taskHistory: cleanedHistory
   }
 }
 
@@ -449,13 +459,18 @@ export const useTaskStore = create<TaskStore>((set, get) => ({
             : t
         )
         saveTabs(newTabs, state.activeTabId)
-        return { currentTask: task, openTabs: newTabs }
+        return {
+          currentTask: task,
+          openTabs: newTabs,
+          videoMeta: task.videoMeta || null,
+          videoPath: task.videoMeta?.filePath || state.videoPath
+        }
       }
       return { currentTask: task }
     }),
 
   // 历史任务
-  taskHistory: storedTaskHistory,
+  taskHistory: initState.taskHistory || storedTaskHistory,
   addTaskToHistory: (task) =>
     set((s) => {
       const exists = s.taskHistory.some((t) => t.id === task.id)

@@ -175,5 +175,10 @@ export const IPC_CHANNELS = {
   DOWNLOAD_GET_INFO: 'download:get-info',
   DOWNLOAD_PROGRESS: 'download:progress',
   DOWNLOAD_COMPLETE: 'download:complete',
-  DOWNLOAD_ERROR: 'download:error'
+  DOWNLOAD_ERROR: 'download:error',
+
+  // Whisper 模型管理
+  WHISPER_MODEL_LIST: 'whisper:model-list',
+  WHISPER_MODEL_DOWNLOAD: 'whisper:model-download',
+  WHISPER_MODEL_DOWNLOAD_PROGRESS: 'whisper:model-download-progress'
 } as const

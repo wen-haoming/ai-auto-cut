@@ -1,14 +1,91 @@
 import { useSettingsStore } from '../store/useSettingsStore'
-import { Modal, Input, Select, Button, Space, message, Tooltip } from 'antd'
-import { Key, Brain, FolderOutput, RotateCcw, Eye, EyeOff, CheckCircle2, AlertCircle, ExternalLink, TestTube2 } from 'lucide-react'
-import { useState } from 'react'
+import { Modal, Input, Select, Button, Space, message, Tooltip, Progress } from 'antd'
+import { Key, Brain, FolderOutput, RotateCcw, Eye, EyeOff, CheckCircle2, AlertCircle, ExternalLink, TestTube2, Mic, Download, Check, Loader2 } from 'lucide-react'
+import { useState, useEffect, useCallback } from 'react'
 import { MINIMAX_MODELS, MINIMAX_BASE_URL } from '@shared/types/settings'
+
+/** 语音识别模型信息 (sherpa-onnx) */
+interface WhisperModelInfo {
+  id: string
+  name: string
+  size: string
+  desc: string
+  installed: boolean
+  filePath?: string
+  fileSize?: number
+  downloadUrl: string
+}
 
 export function SettingsModal() {
   const { settings, isOpen, closeSettings, setLLMConfig, setOutputDir, saveSettings, resetSettings } = useSettingsStore()
   const [showApiKey, setShowApiKey] = useState(false)
   const [testStatus, setTestStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle')
   const [testMessage, setTestMessage] = useState('')
+
+  // 语音识别模型管理状态 (sherpa-onnx)
+  const [whisperModels, setWhisperModels] = useState<WhisperModelInfo[]>([])
+  const [downloadingModel, setDownloadingModel] = useState<string | null>(null)
+  const [downloadProgress, setDownloadProgress] = useState(0)
+  const [downloadMsg, setDownloadMsg] = useState('')
+
+  // 加载语音识别模型列表
+  const loadWhisperModels = useCallback(async () => {
+    if (typeof window.electronAPI !== 'undefined' && window.electronAPI.whisperModelList) {
+      try {
+        const models = await window.electronAPI.whisperModelList()
+        setWhisperModels(models)
+      } catch (err) {
+        console.warn('获取语音识别模型列表失败:', err)
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (isOpen) {
+      loadWhisperModels()
+    }
+  }, [isOpen, loadWhisperModels])
+
+  // 监听下载进度
+  useEffect(() => {
+    if (typeof window.electronAPI === 'undefined' || !window.electronAPI.onWhisperModelDownloadProgress) return
+    const cleanup = window.electronAPI.onWhisperModelDownloadProgress((modelId, pct, msg) => {
+      if (modelId === downloadingModel) {
+        setDownloadProgress(pct)
+        setDownloadMsg(msg)
+      }
+    })
+    return cleanup
+  }, [downloadingModel])
+
+  // 下载模型
+  const handleDownloadModel = async (modelId: string) => {
+    if (downloadingModel) {
+      message.warning('正在下载其他模型，请等待完成')
+      return
+    }
+    if (typeof window.electronAPI === 'undefined' || !window.electronAPI.whisperModelDownload) return
+
+    setDownloadingModel(modelId)
+    setDownloadProgress(0)
+    setDownloadMsg('准备下载...')
+
+    try {
+      const result = await window.electronAPI.whisperModelDownload(modelId)
+      if (result.success) {
+        message.success(`模型 ${modelId} 下载完成！`)
+        await loadWhisperModels()
+      } else {
+        message.error(`下载失败: ${result.message}`)
+      }
+    } catch (err: any) {
+      message.error(`下载出错: ${err.message}`)
+    } finally {
+      setDownloadingModel(null)
+      setDownloadProgress(0)
+      setDownloadMsg('')
+    }
+  }
 
   const handleSave = () => {
     if (!settings.llm.apiKey.trim()) { message.warning('请先填写 API Key'); return }
@@ -43,10 +120,11 @@ export function SettingsModal() {
   }
 
   return (
-    <Modal open={isOpen} onCancel={closeSettings} title={null} footer={null} width={420} centered destroyOnClose
+    <Modal open={isOpen} onCancel={closeSettings} title={null} footer={null} width={460} centered destroyOnClose
       styles={{
         content: { background: 'var(--color-panel-card-bg)', border: '1px solid var(--color-panel-card-border)', borderRadius: 8, padding: 0, backdropFilter: 'blur(20px)' },
-        mask: { background: 'rgba(5, 5, 15, 0.60)', backdropFilter: 'blur(4px)' }
+        mask: { background: 'rgba(5, 5, 15, 0.60)', backdropFilter: 'blur(4px)' },
+        body: { maxHeight: '80vh', overflowY: 'auto' }
       }}
     >
       <div className="p-4">
@@ -100,6 +178,81 @@ export function SettingsModal() {
               <label className="text-2xs text-text-muted mb-1 block">默认导出目录</label>
               <div className="flex gap-1.5"><Input value={settings.outputDir} onChange={(e) => setOutputDir(e.target.value)} placeholder="选择目录..." readOnly className="flex-1" /><Button onClick={handleSelectOutputDir} size="small">浏览</Button></div>
             </div>
+          </div>
+
+          {/* 语音识别模型 (sherpa-onnx) */}
+          <div className="border-t border-surface-700" />
+          <div>
+            <div className="flex items-center gap-1 mb-2">
+              <Mic className="w-3 h-3 text-brand-blue" />
+              <span className="text-xs font-medium text-text-primary">语音识别模型</span>
+              <span className="text-2xs text-text-dim ml-auto">{whisperModels.filter(m => m.installed).length}/{whisperModels.length} 已安装</span>
+            </div>
+            <p className="text-2xs text-text-dim mb-2">基于 sherpa-onnx 引擎，CPU 低负载、中文简体直出。推荐下载 SenseVoice 模型。</p>
+            <div className="space-y-1.5 max-h-[180px] overflow-y-auto">
+              {whisperModels.map((model) => (
+                <div
+                  key={model.id}
+                  className={`flex items-center gap-2 p-2 rounded-sm border transition-colors ${
+                    model.installed
+                      ? 'bg-functional-success/5 border-functional-success/20'
+                      : 'bg-surface-850 border-surface-700'
+                  }`}
+                >
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs text-text-primary font-medium">{model.name}</span>
+                      <span className="text-2xs text-text-dim">({model.size})</span>
+                      {model.id === 'sensevoice' && !model.installed && (
+                        <span className="text-2xs bg-brand-blue/15 text-brand-blue px-1 py-0.5 rounded">推荐</span>
+                      )}
+                    </div>
+                    <p className="text-2xs text-text-dim mt-0.5">{model.desc}</p>
+                  </div>
+                  {downloadingModel === model.id ? (
+                    <div className="flex flex-col items-end gap-0.5 min-w-[80px]">
+                      <div className="flex items-center gap-1">
+                        <Loader2 className="w-3 h-3 text-brand-blue animate-spin" />
+                        <span className="text-2xs text-brand-blue">{downloadProgress}%</span>
+                      </div>
+                      <Progress
+                        percent={downloadProgress}
+                        size="small"
+                        showInfo={false}
+                        strokeColor="var(--color-brand-blue)"
+                        trailColor="var(--color-surface-700)"
+                        className="!m-0 w-[80px]"
+                      />
+                    </div>
+                  ) : model.installed ? (
+                    <div className="flex items-center gap-1">
+                      <Check className="w-3.5 h-3.5 text-functional-success" />
+                      <span className="text-2xs text-functional-success">已安装</span>
+                    </div>
+                  ) : (
+                    <Button
+                      size="small"
+                      icon={<Download className="w-3 h-3" />}
+                      onClick={() => handleDownloadModel(model.id)}
+                      disabled={!!downloadingModel}
+                      className="!text-2xs"
+                    >
+                      下载
+                    </Button>
+                  )}
+                </div>
+              ))}
+              {whisperModels.length === 0 && (
+                <div className="text-center py-3 text-2xs text-text-dim">
+                  加载中...
+                </div>
+              )}
+            </div>
+            {downloadingModel && downloadMsg && (
+              <div className="mt-1.5 p-1.5 rounded-sm bg-brand-blue/8 border border-brand-blue/15">
+                <p className="text-2xs text-brand-blue">{downloadMsg}</p>
+              </div>
+            )}
           </div>
         </div>
         <div className="flex items-center justify-between mt-4 pt-3 border-t border-surface-700">

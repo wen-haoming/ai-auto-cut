@@ -32,6 +32,9 @@ importers:
       react-router-dom:
         specifier: ^6.28.0
         version: 6.30.3(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      sherpa-onnx-node:
+        specifier: ^1.12.29
+        version: 1.12.29
       zustand:
         specifier: ^5.0.3
         version: 5.0.11(@types/react@18.3.28)(react@18.3.1)(use-sync-external-store@1.6.0(react@18.3.1))
@@ -2373,6 +2376,34 @@ packages:
   shebang-regex@3.0.0:
     resolution: {integrity: sha512-7++dFhtcx3353uBaq8DDR4NuxBetBzC7ZQOhmTQInHEd6bSrXdiEyzCvG07Z44UYdLShWUyXt5M/yhz8ekcb1A==}
     engines: {node: '>=8'}
+
+  sherpa-onnx-darwin-arm64@1.12.29:
+    resolution: {integrity: sha512-NJfrkNDmoNxtX8HU9DikmujNozas24XK/720z/Bzptx1HxSJy4nEPjUBoiiUw8GQg4ErhPXkI20i2BhX5Qj2Dg==}
+    cpu: [arm64]
+    os: [darwin]
+
+  sherpa-onnx-darwin-x64@1.12.29:
+    resolution: {integrity: sha512-VvBARGvzd72gdLf+ooETAWUQmtnmobuEI7B2tP9JKzjY7rUswR72myTKq/pgdMOtKZcnrI4CEuC9vlWFYF9oFA==}
+    cpu: [x64]
+    os: [darwin]
+
+  sherpa-onnx-linux-arm64@1.12.29:
+    resolution: {integrity: sha512-tRK89/GvFcs/GSW0eo1ao3CV4OY3VL73vcll/OrvF6DCVADnBc0u3nSKS+sVLA0tEA+iMT8lh/+zXBCIKgdG5w==}
+    cpu: [arm64]
+    os: [linux]
+
+  sherpa-onnx-linux-x64@1.12.29:
+    resolution: {integrity: sha512-7JxaPID43PZ/Qbw0kQfMgmAbPfzFD+3a/Mar2oPqUI0xgOAAM0OnVfXaJOCZU8yQ74czExnkzXLx8OfEdIo9Bg==}
+    cpu: [x64]
+    os: [linux]
+
+  sherpa-onnx-node@1.12.29:
+    resolution: {integrity: sha512-WrX2/4F8xX6Lyq8ZGLe0x+sPpDI+oqp83wdy1psw6qIPp342vgSq2kuUDN0dXZL3b3Wd594dw+FgSSL5DvIOIw==}
+
+  sherpa-onnx-win-ia32@1.12.29:
+    resolution: {integrity: sha512-L+S3jM+7yTrA3alG+r3CXkRzsZUcBnuL+gcwpUMz5tPq0WI2rl22UvqLIUjoplt8tMqEOYonzsLPY+Gll8ym8w==}
+    cpu: [ia32]
+    os: [win32]
 
   signal-exit@3.0.7:
     resolution: {integrity: sha512-wnD2ZE+l+SPC/uoS0vXeE9L1+0wuaMqKlfz9AMUo38JsyLSBWSFcHR1Rri62LZc12vLr1gb3jl7iwQhgwpAbGQ==}
@@ -5283,6 +5314,29 @@ snapshots:
       shebang-regex: 3.0.0
 
   shebang-regex@3.0.0: {}
+
+  sherpa-onnx-darwin-arm64@1.12.29:
+    optional: true
+
+  sherpa-onnx-darwin-x64@1.12.29:
+    optional: true
+
+  sherpa-onnx-linux-arm64@1.12.29:
+    optional: true
+
+  sherpa-onnx-linux-x64@1.12.29:
+    optional: true
+
+  sherpa-onnx-node@1.12.29:
+    optionalDependencies:
+      sherpa-onnx-darwin-arm64: 1.12.29
+      sherpa-onnx-darwin-x64: 1.12.29
+      sherpa-onnx-linux-arm64: 1.12.29
+      sherpa-onnx-linux-x64: 1.12.29
+      sherpa-onnx-win-ia32: 1.12.29
+
+  sherpa-onnx-win-ia32@1.12.29:
+    optional: true
 
   signal-exit@3.0.7: {}
 

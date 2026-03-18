@@ -54,22 +54,15 @@ export function ResultsPage() {
     }
   }, [storePreviewTime, storeClipRange?._ts])
 
-  // 当 currentTask 不可用时，显示空状态
+  // 当 currentTask 不可用时，自动跳回导入页
+  useEffect(() => {
+    if (!currentTask) {
+      setCurrentPage('import')
+    }
+  }, [currentTask, setCurrentPage])
+
   if (!currentTask) {
-    return (
-      <div className="h-full flex items-center justify-center bg-surface-850 rounded-lg">
-        <div className="text-center">
-          <Scissors className="w-8 h-8 text-text-dim mx-auto mb-3 opacity-40" />
-          <p className="text-sm text-text-muted">任务数据加载中...</p>
-          <button
-            onClick={() => setCurrentPage('import')}
-            className="mt-3 text-xs text-brand-blue hover:underline cursor-pointer bg-transparent border-none"
-          >
-            返回导入
-          </button>
-        </div>
-      </div>
-    )
+    return null
   }
 
   const selectedClips = clips.filter((c) => c.selected)

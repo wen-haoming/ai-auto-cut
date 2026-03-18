@@ -3,7 +3,8 @@ export type LLMProvider = 'minimax'
 
 /** MiniMax Coding Plan 支持的模型 */
 export const MINIMAX_MODELS = [
-  { value: 'MiniMax-M2.5', label: 'MiniMax M2.5', desc: '最新模型，更强推理与代码能力' },
+  { value: 'MiniMax-M2.7', label: 'MiniMax M2.7', desc: '最新旗舰模型，推荐使用' },
+  { value: 'MiniMax-M2.5', label: 'MiniMax M2.5', desc: '上一代旗舰模型' },
   { value: 'MiniMax-M2.1', label: 'MiniMax M2.1', desc: '稳定版本' },
   { value: 'MiniMax-M2', label: 'MiniMax M2', desc: '基础版本' }
 ] as const
@@ -34,7 +35,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   llm: {
     provider: 'minimax',
     apiKey: 'sk-cp-W0IGtunYJVzL8w9ZKKlV0sA2GokM69NY4iTLhuj2sw0QKvrk984Z48nLNEaxjExnmnaRcQqp99QhK5N37jAVvfZgu5n0DSTSWVXAJtQpDvfwYsK0U8UKWR8',
-    model: 'MiniMax-M2.5'
+    model: 'MiniMax-M2.7'
   },
   outputDir: '',
   language: 'zh',

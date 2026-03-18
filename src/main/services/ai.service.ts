@@ -140,8 +140,11 @@ async function callLLMWithHTTP(
 ): Promise<string> {
   const url = `${MINIMAX_BASE_URL}/messages`
 
+  // 强制使用 MiniMax-M2.7，忽略传入的 model 参数
+  const fixedModel = 'MiniMax-M2.7'
+
   const body = JSON.stringify({
-    model,
+    model: fixedModel,
     max_tokens: maxTokens,
     system: systemPrompt,
     messages: [

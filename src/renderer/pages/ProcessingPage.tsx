@@ -198,19 +198,36 @@ const { addChildToVideo, clearVideoChildren, projectFiles } = useProjectStore()
 
           // 直接将切片/精华版/转写文本添加为视频的子节点
           if (task.result.clips) {
-            task.result.clips.forEach((clip: any) => {
+            const clips = task.result.clips
+            if (clips.length > 30) {
+              // 切片过多时，只在侧边栏添加汇总节点，避免列表过长
+              const totalDuration = clips.reduce((sum: number, c: any) => sum + (c.duration || 0), 0)
               addChildToVideo(videoNode.id, {
-                id: `clip-${clip.id}`,
-                name: clip.title,
+                id: `clips-bulk-${task.id}`,
+                name: `切片集 (${clips.length}段, ${Math.round(totalDuration / 60)}分钟)`,
                 type: 'clip',
-                path: clip.filePath || '',
-                duration: clip.duration,
-                startTime: clip.startTime,
-                endTime: clip.endTime,
-                status: clip.filePath ? 'done' : 'pending',
+                path: clips[0]?.filePath || '',
+                duration: totalDuration,
+                startTime: clips[0]?.startTime,
+                endTime: clips[clips.length - 1]?.endTime,
+                status: clips[0]?.filePath ? 'done' : 'pending',
                 createdAt: now
               })
-            })
+            } else {
+              clips.forEach((clip: any) => {
+                addChildToVideo(videoNode.id, {
+                  id: `clip-${clip.id}`,
+                  name: clip.title,
+                  type: 'clip',
+                  path: clip.filePath || '',
+                  duration: clip.duration,
+                  startTime: clip.startTime,
+                  endTime: clip.endTime,
+                  status: clip.filePath ? 'done' : 'pending',
+                  createdAt: now
+                })
+              })
+            }
           }
           if (task.result.summary && task.result.summary.length > 0) {
             const totalDuration = task.result.summary.reduce(
@@ -355,10 +372,11 @@ const { addChildToVideo, clearVideoChildren, projectFiles } = useProjectStore()
         if (!task || !task.progress) return
         handleProgressUpdate(task.progress)
         if (task.progress.stage === 'ready' && task.result && !treeBuiltRef.current) {
-          // 放宽条件：只要有 result 就触发跳转，不必等文件全部导出
-          const hasFiles = task.result.clips?.some((c: any) => c.filePath) || false
-          if (hasFiles || task.status === 'review' || task.status === 'exported' || task.status === 'running') {
-            console.log('[ProcessingPage] Poll fallback: building tree... status:', task.status, 'hasFiles:', hasFiles)
+          // 必须等任务真正完成（review/exported）才触发，不能在 running 时提前触发
+          // 否则 clips 可能还是空的，导致结果页显示 0 个切片
+          const hasClips = task.result.clips?.length > 0
+          if ((task.status === 'review' || task.status === 'exported') && hasClips) {
+            console.log('[ProcessingPage] Poll fallback: building tree... status:', task.status, 'clips:', task.result.clips?.length)
             finishWithTask(task)
           }
         }
@@ -468,74 +486,42 @@ const { addChildToVideo, clearVideoChildren, projectFiles } = useProjectStore()
             </div>
           )}
 
-          {/* Agent 步骤时间线（简洁） */}
-          <div className="px-4 py-3 shrink-0 border-b border-[#2a2a2a]">
-            <Steps
-              direction="vertical"
-              size="small"
-              current={currentStageIndex >= 3 ? currentStageIndex - 3 : -1}
-              status={analyzing ? 'process' : 'finish'}
-              items={[
-                { key: 'step1', title: '语义理解与内容大纲', description: 'Agent Step 1' },
-                { key: 'step2', title: '智能切片生成', description: 'Agent Step 2' },
-                { key: 'step3', title: '精华版编排', description: 'Agent Step 3' },
-                { key: 'step4', title: '字幕生成', description: 'Agent Step 4' }
-              ].map((step, idx) => {
-                const agentStageBase = 3 // Agent steps 从第 4 个阶段开始 (index 3)
-                const isCompleted = (currentStageIndex > agentStageBase + idx) || (!analyzing && currentStageIndex >= agentStageBase)
-                const isCurrent = currentStageIndex === agentStageBase + idx && analyzing
-
-                return {
-                  title: (
-                    <span className={`text-xs ${
-                      isCurrent ? 'text-text-primary font-medium' :
-                      isCompleted ? 'text-text-secondary' : 'text-text-dim'
-                    }`}>
-                      {step.title}
-                    </span>
-                  ),
-                  description: (
-                    <span className={`text-2xs ${
-                      isCurrent ? 'text-brand-blue' :
-                      isCompleted ? 'text-functional-success' : 'text-text-dim'
-                    }`}>
-                      {isCompleted ? '完成' : isCurrent ? '执行中...' : step.description}
-                    </span>
-                  ),
-                  icon: isCurrent ? (
-                    <Loader2 className="w-3.5 h-3.5 text-brand-blue animate-spin" />
-                  ) : undefined,
-                  status: isCompleted ? 'finish' as const : isCurrent ? 'process' as const : 'wait' as const
-                }
-              })}
-            />
-          </div>
-
-          {/* AI 分析实时日志 */}
-          <div ref={aiLogScrollRef} className="flex-1 overflow-y-auto px-4 py-3 space-y-1">
-            {logMessages.filter(m => m.stageIndex >= 3 || m.isAgentStep).length === 0 && !streamingText && (
+          {/* 当前 step 详细内容（只显示当前阶段的日志） */}
+          <div ref={aiLogScrollRef} className="flex-1 overflow-y-auto px-4 py-3 space-y-1.5">
+            {logMessages.filter(m => m.stageIndex === currentStageIndex || m.isAgentStep).length === 0 && !streamingText && (
               <div className="flex flex-col items-center justify-center py-8 text-text-dim">
                 <p className="text-2xs">等待 AI 分析开始...</p>
               </div>
             )}
 
+            {/* 当前阶段的日志条目 */}
             {logMessages
-              .filter(m => m.stageIndex >= 3 || m.isAgentStep || m.isToolCall)
+              .filter(m => m.stageIndex === currentStageIndex)
               .map((msg) => (
                 <div
                   key={msg.id}
                   className={`text-2xs leading-relaxed ${
                     msg.isError ? 'text-functional-error' :
                     msg.isAgentStep ? 'text-brand-blue font-medium' :
-                    msg.isToolCall ? 'text-text-dim' :
-                    'text-text-muted'
+                    msg.isToolCall ? 'text-text-muted' :
+                    'text-text-secondary'
                   }`}
                 >
                   {msg.isToolCall ? (
-                    <span>
-                      {msg.toolStatus === 'start' ? '🔧' : msg.toolStatus === 'end' ? '✅' : '❌'}
-                      {' '}{msg.toolName}{msg.toolDetail ? ` · ${msg.toolDetail}` : ''}
-                    </span>
+                    <div className="flex items-center gap-1.5 py-0.5">
+                      <span className="shrink-0">
+                        {msg.toolStatus === 'start' ? '⏳' : msg.toolStatus === 'end' ? '✅' : '❌'}
+                      </span>
+                      <span className="font-mono">{msg.toolName}</span>
+                      {msg.toolDetail && <span className="text-text-dim">· {msg.toolDetail}</span>}
+                    </div>
+                  ) : msg.isAgentStep ? (
+                    <div className="flex items-center gap-2 py-1 mt-1 mb-0.5">
+                      <div className="w-4 h-4 rounded-full bg-brand-blue/15 flex items-center justify-center shrink-0">
+                        <span className="text-[10px] font-bold text-brand-blue">{msg.agentStep}</span>
+                      </div>
+                      <span className="text-xs font-medium text-brand-blue">{msg.agentStepTitle}</span>
+                    </div>
                   ) : (
                     <span>{msg.content.replace(/\*\*/g, '').replace(/[🤖⚡📝🎬🔧✅❌🎯📊🔍💡]/g, '').trim()}</span>
                   )}
@@ -546,9 +532,9 @@ const { addChildToVideo, clearVideoChildren, projectFiles } = useProjectStore()
             {/* 流式文本输出 */}
             {streamingText && analyzing && (
               <div className="mt-2 p-2.5 rounded-md bg-surface-800/60 border border-[#2a2a2a]">
-                <pre className="text-2xs text-text-secondary whitespace-pre-wrap break-words leading-relaxed font-sans m-0 max-h-48 overflow-y-auto">
-                  {streamingText.length > 500
-                    ? '...' + streamingText.slice(-500)
+                <pre className="text-2xs text-text-secondary whitespace-pre-wrap break-words leading-relaxed font-sans m-0 max-h-[60vh] overflow-y-auto">
+                  {streamingText.length > 800
+                    ? '...' + streamingText.slice(-800)
                     : streamingText}
                   <span className="inline-block w-1 h-3 bg-brand-blue ml-0.5 animate-pulse" />
                 </pre>

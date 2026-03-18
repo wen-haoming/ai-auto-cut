@@ -57,10 +57,10 @@ function getStatusDot(status?: string) {
   return <div className={`w-1.5 h-1.5 rounded-full ${colorMap[status] || 'bg-text-muted'}`} />
 }
 
-function FileTreeNode({ node, depth = 0, parentFolderId }: { node: ProjectFileNode; depth?: number; parentFolderId?: string }) {
+function FileTreeNode({ node, depth = 0, parentFolderId, parentVideoPath }: { node: ProjectFileNode; depth?: number; parentFolderId?: string; parentVideoPath?: string }) {
   const { selectedNodeId, setSelectedNodeId, expandedIds, toggleExpanded, removeNode } =
     useProjectStore()
-  const { setCurrentPage, setPreviewTime, setPreviewClipRange, setCurrentTask, loadTaskFromHistory, openTab, openTabs, activeTabId, currentPage: storePage } = useTaskStore()
+  const { setCurrentPage, setPreviewTime, setPreviewClipRange, setCurrentTask, loadTaskFromHistory, openTab, openTabs, activeTabId, currentPage: storePage, taskHistory } = useTaskStore()
   const isSelected = selectedNodeId === node.id
   const isExpanded = expandedIds.has(node.id)
   const hasChildren = node.children && node.children.length > 0
@@ -129,6 +129,23 @@ function FileTreeNode({ node, depth = 0, parentFolderId }: { node: ProjectFileNo
                 const taskId = folderId.replace('folder-', '')
                 historyTask = loadTaskFromHistory(taskId)
               }
+              // 如果通过 folderId 找不到历史任务，尝试通过父视频路径匹配
+              // 使用 filter + sort 获取最新的匹配任务（而非 find 返回第一个）
+              if (!historyTask && parentVideoPath) {
+                const matched = taskHistory
+                  .filter((t) => t.videoMeta?.filePath === parentVideoPath && (t.status === 'review' || t.status === 'exported'))
+                  .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+                historyTask = matched[0] || taskHistory.find((t) => t.videoMeta?.filePath === parentVideoPath) || null
+              }
+
+              // 找不到历史任务时，fallback 到导入页面加载父视频
+              if (!historyTask) {
+                if (parentVideoPath) {
+                  useTaskStore.getState().setVideoPath(parentVideoPath)
+                  setCurrentPage('import')
+                }
+                return
+              }
 
               if (isActiveTabProcessing && historyTask) {
                 openTab({
@@ -146,7 +163,7 @@ function FileTreeNode({ node, depth = 0, parentFolderId }: { node: ProjectFileNo
                   }
                 }, 0)
               } else {
-                if (historyTask) setCurrentTask(historyTask)
+                setCurrentTask(historyTask)
                 setPreviewTime(node.startTime)
                 if (node.endTime !== undefined) {
                   setPreviewClipRange({ start: node.startTime, end: node.endTime })
@@ -162,8 +179,25 @@ function FileTreeNode({ node, depth = 0, parentFolderId }: { node: ProjectFileNo
                 const taskId = folderId.replace('folder-', '')
                 historyTask = loadTaskFromHistory(taskId)
               }
+              // 如果通过 folderId 找不到历史任务，尝试通过父视频路径匹配
+              // 使用 filter + sort 获取最新的匹配任务
+              if (!historyTask && parentVideoPath) {
+                const matched = taskHistory
+                  .filter((t) => t.videoMeta?.filePath === parentVideoPath && (t.status === 'review' || t.status === 'exported'))
+                  .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+                historyTask = matched[0] || taskHistory.find((t) => t.videoMeta?.filePath === parentVideoPath) || null
+              }
 
-              if (isActiveTabProcessing && historyTask) {
+              // 找不到历史任务时，fallback 到导入页面加载父视频
+              if (!historyTask) {
+                if (parentVideoPath) {
+                  useTaskStore.getState().setVideoPath(parentVideoPath)
+                  setCurrentPage('import')
+                }
+                return
+              }
+
+              if (isActiveTabProcessing) {
                 openTab({
                   id: `clip-${node.id}-${Date.now()}`,
                   label: historyTask.videoMeta?.fileName || node.name,
@@ -172,7 +206,7 @@ function FileTreeNode({ node, depth = 0, parentFolderId }: { node: ProjectFileNo
                   videoPath: historyTask.videoMeta?.filePath || null
                 })
               } else {
-                if (historyTask) setCurrentTask(historyTask)
+                setCurrentTask(historyTask)
                 setPreviewClipRange(null)
                 setPreviewTime(0)
                 setCurrentPage('results')
@@ -268,23 +302,41 @@ function FileTreeNode({ node, depth = 0, parentFolderId }: { node: ProjectFileNo
                 }
               }},
               { key: 'open-folder', icon: <FolderOpen className="w-3.5 h-3.5" />, label: '打开文件位置', onClick: async () => {
-                if (node.path && electronAPI?.showInFolder) {
-                  await electronAPI.showInFolder(node.path)
-                } else if (electronAPI?.showInFolder) {
-                  // 尝试获取任务的输出目录
-                  const task = useTaskStore.getState().currentTask
-                  if (task?.outputDir) {
-                    await electronAPI.showInFolder(task.outputDir)
-                  } else {
-                    message.info('文件尚未导出')
-                  }
+                if (!electronAPI?.showInFolder) return
+
+                // 1. 如果节点有文件路径，先尝试直接打开
+                if (node.path) {
+                  const result = await electronAPI.showInFolder(node.path)
+                  if (result?.success) return
+                }
+
+                // 2. fallback: 通过当前任务或历史任务获取 outputDir
+                const state = useTaskStore.getState()
+                const currentTask = state.currentTask
+                let outputDir = currentTask?.outputDir
+
+                // 3. 如果当前任务没有 outputDir，从历史任务中通过父视频路径查找
+                if (!outputDir && parentVideoPath) {
+                  const matched = state.taskHistory
+                    .filter((t: any) => t.videoMeta?.filePath === parentVideoPath && t.outputDir)
+                    .sort((a: any, b: any) => (b.updatedAt || 0) - (a.updatedAt || 0))
+                  outputDir = matched[0]?.outputDir
+                }
+
+                if (outputDir) {
+                  await electronAPI.showInFolder(outputDir)
+                } else {
+                  message.info('文件尚未导出，请先在结果页点击「导出」')
                 }
               }},
               { key: 'open-file', icon: <ExternalLink className="w-3.5 h-3.5" />, label: '用默认程序打开', onClick: async () => {
                 if (node.path && electronAPI?.openFile) {
-                  await electronAPI.openFile(node.path)
+                  const result = await electronAPI.openFile(node.path)
+                  if (!result?.success) {
+                    message.info('文件不存在或无法打开，可能尚未导出')
+                  }
                 } else {
-                  message.info('文件尚未导出')
+                  message.info('文件尚未导出，请先在结果页点击「导出」')
                 }
               }},
               { type: 'divider' },
@@ -395,6 +447,7 @@ function FileTreeNode({ node, depth = 0, parentFolderId }: { node: ProjectFileNo
               node={child}
               depth={depth + 1}
               parentFolderId={node.type === 'folder' ? node.id : parentFolderId}
+              parentVideoPath={node.type === 'video' ? node.path : parentVideoPath}
             />
           ))}
         </div>

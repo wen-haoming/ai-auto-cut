@@ -140,7 +140,21 @@ const api = {
 
   // 轮询任务状态（作为 ipcRenderer.on 的备用方案）
   pollTaskProgress: (taskId: string) =>
-    ipcRenderer.invoke(IPC_CHANNELS.TASK_GET, taskId)
+    ipcRenderer.invoke(IPC_CHANNELS.TASK_GET, taskId),
+
+  // Whisper 模型管理
+  whisperModelList: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.WHISPER_MODEL_LIST),
+
+  whisperModelDownload: (modelId: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.WHISPER_MODEL_DOWNLOAD, modelId),
+
+  onWhisperModelDownloadProgress: (callback: (modelId: string, pct: number, msg: string) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, modelId: string, pct: number, msg: string) =>
+      callback(modelId, pct, msg)
+    ipcRenderer.on(IPC_CHANNELS.WHISPER_MODEL_DOWNLOAD_PROGRESS, handler)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.WHISPER_MODEL_DOWNLOAD_PROGRESS, handler)
+  }
 }
 
 // 全局调试：直接在 preload 层监听 task:progress

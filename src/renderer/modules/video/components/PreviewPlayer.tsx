@@ -62,6 +62,35 @@ export function PreviewPlayer({ currentTime, videoPath, subtitle, clipRange }: P
       : `file://${videoPath}`
     : ''
 
+  // 记录上一次的 videoSrc，用于检测视频源切换
+  const prevVideoSrcRef = useRef(videoSrc)
+
+  // 视频源变化时，重新加载视频并重置状态
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video) return
+    // 仅在 videoSrc 实际变化时处理（跳过首次渲染）
+    if (prevVideoSrcRef.current === videoSrc) return
+    prevVideoSrcRef.current = videoSrc
+
+    if (videoSrc) {
+      // 重置播放状态
+      setIsPlaying(false)
+      setPlaybackTime(0)
+      setDuration(0)
+      setHasVideo(false)
+      setTrimMode(false)
+      // 强制重新加载视频
+      video.pause()
+      video.load()
+    } else {
+      setHasVideo(false)
+      setDuration(0)
+      setPlaybackTime(0)
+      setIsPlaying(false)
+    }
+  }, [videoSrc])
+
   // 外部 currentTime 变化时跳转
   useEffect(() => {
     const video = videoRef.current
@@ -74,7 +103,9 @@ export function PreviewPlayer({ currentTime, videoPath, subtitle, clipRange }: P
   // 切片范围变化时，跳到切片起始位置（使用 _ts 保证每次点击都触发）
   useEffect(() => {
     const video = videoRef.current
-    if (video && clipRange) {
+    if (!video || !clipRange) return
+
+    const seekAndPlay = () => {
       video.currentTime = clipRange.start
       setPlaybackTime(clipRange.start)
       // 自动开始播放切片
@@ -85,6 +116,19 @@ export function PreviewPlayer({ currentTime, videoPath, subtitle, clipRange }: P
       setTrimEnd(clipRange.end)
       // 退出裁切模式
       setTrimMode(false)
+    }
+
+    // 如果视频已加载完毕（readyState >= 1），直接跳转
+    if (video.readyState >= 1) {
+      seekAndPlay()
+    } else {
+      // 视频还未加载完毕（可能刚切换了视频源），等 loadedmetadata 后再跳转
+      const handler = () => {
+        seekAndPlay()
+        video.removeEventListener('loadedmetadata', handler)
+      }
+      video.addEventListener('loadedmetadata', handler)
+      return () => video.removeEventListener('loadedmetadata', handler)
     }
   }, [clipRange?._ts])
 

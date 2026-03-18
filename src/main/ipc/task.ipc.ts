@@ -4,7 +4,7 @@ import type { LLMConfig } from '@shared/types/settings'
 import { runAIAnalysis, sendAILog } from '../services/ai.service'
 import ffmpeg from 'fluent-ffmpeg'
 import { join } from 'path'
-import { mkdirSync, existsSync } from 'fs'
+import { mkdirSync, existsSync, unlinkSync, readdirSync } from 'fs'
 import { tmpdir, homedir } from 'os'
 import { execSync } from 'child_process'
 
@@ -281,6 +281,26 @@ export function registerTaskIPC(): void {
     return true
   })
 
+  // 语音识别模型列表 (sherpa-onnx)
+  ipcMain.handle(IPC_CHANNELS.WHISPER_MODEL_LIST, async () => {
+    const { listWhisperModels } = await import('../services/asr.service')
+    return listWhisperModels()
+  })
+
+  // 语音识别模型下载 (sherpa-onnx)
+  ipcMain.handle(IPC_CHANNELS.WHISPER_MODEL_DOWNLOAD, async (event, modelId: string) => {
+    const { downloadWhisperModel } = await import('../services/asr.service')
+    try {
+      const filePath = await downloadWhisperModel(modelId, (pct, msg) => {
+        // 通过 IPC 发送下载进度
+        event.sender.send(IPC_CHANNELS.WHISPER_MODEL_DOWNLOAD_PROGRESS, modelId, pct, msg)
+      })
+      return { success: true, filePath }
+    } catch (err: any) {
+      return { success: false, message: err.message }
+    }
+  })
+
   // API 连接测试
   ipcMain.handle(IPC_CHANNELS.API_TEST, async (_event, apiKey: string, model: string) => {
     console.log('[task.ipc] API_TEST: testing connection...')
@@ -413,13 +433,15 @@ async function runProcessingPipeline(taskId: string): Promise<void> {
     updateProgress(2, 0, '正在进行语音转写...')
 
     if (_audioPath) {
-      // 有音频文件 → 调用 whisper.cpp 本地 ASR（不需要 API Key）
+      // 有音频文件 → 调用 sherpa-onnx 本地 ASR（不需要 API Key）
       try {
-        const { transcribeAudio } = await import('../services/asr.service')
+        const { transcribeAudio, findBestAvailableModel } = await import('../services/asr.service')
+        // 自动选择最佳可用模型（优先 sensevoice > paraformer）
+        const bestModel = findBestAvailableModel()
         const asrResult = await transcribeAudio({
           audioPath: _audioPath,
-          language: 'auto',  // 自动检测语言
-          model: 'base',  // 可选: tiny, base, small, medium, large-v3
+          language: 'zh',  // 明确指定中文，避免 auto 误检测语言
+          model: bestModel,
           taskId,
           onProgress: (pct, msg) => {
             updateProgress(2, pct, msg || `语音转写中... ${pct}%`)
@@ -427,27 +449,50 @@ async function runProcessingPipeline(taskId: string): Promise<void> {
         })
 
         if (asrResult.text && asrResult.text.trim().length > 0) {
-          // ASR 成功，使用真实转写文本
-          transcript = asrResult.text
-          // 如果有分段信息，添加时间戳标记方便 AI 分析
-          if (asrResult.segments && asrResult.segments.length > 0) {
-            transcript = asrResult.segments
-              .map(s => `[${formatSec(s.start)}-${formatSec(s.end)}] ${s.text}`)
-              .join('\n')
-          }
-          console.log(`[Pipeline:${taskId}] Stage 2: ASR 成功，转写文本长度: ${transcript.length}`)
-          sendAILog(taskId, `✅ 语音转写完成，共 ${transcript.length} 个字符`)
+          // 先检测转写质量（防止 whisper hallucination）
+          const { isLowQualityTranscription, filterHallucinationSegments } = await import('../services/asr.service')
+          const qualityCheck = isLowQualityTranscription(asrResult.segments || [])
 
-          // 保存转写产物文件 — 按日期/视频名分文件夹
-          try {
-            const { writeFileSync } = await import('fs')
+          if (qualityCheck.isLow) {
+            // 低质量转写，尝试过滤掉 hallucination 片段，保留有效部分
+            console.log(`[Pipeline:${taskId}] Stage 2: ASR 结果质量差: ${qualityCheck.reason}`)
+            sendAILog(taskId, `⚠️ 语音转写质量检测不通过: ${qualityCheck.reason}`)
 
-            // 按时间划分文件夹: ~/ai-cut-output/YYYY-MM-DD/视频名/
-            const now = new Date()
-            const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-            const videoBaseName = task.videoMeta.fileName.replace(/\.[^.]+$/, '') // 去掉扩展名
-            const outputBaseDir = join(homedir(), 'ai-cut-output', dateStr, videoBaseName)
-            if (!existsSync(outputBaseDir)) mkdirSync(outputBaseDir, { recursive: true })
+            const filtered = filterHallucinationSegments(asrResult.segments || [])
+            if (filtered.length > 0) {
+              // 有部分有效内容，使用过滤后的结果
+              transcript = filtered
+                .map(s => `[${formatSec(s.start)}-${formatSec(s.end)}] ${s.text}`)
+                .join('\n')
+              sendAILog(taskId, `🔧 已过滤 hallucination 片段，保留 ${filtered.length}/${asrResult.segments?.length || 0} 个有效片段`)
+              console.log(`[Pipeline:${taskId}] Stage 2: 过滤后转写文本长度: ${transcript.length}`)
+            } else {
+              // 完全没有有效内容，走 fallback
+              sendAILog(taskId, `⚠️ 过滤后无有效内容，将使用备用方案进行分析`)
+              transcript = ''
+            }
+          } else {
+            // ASR 成功，使用真实转写文本
+            transcript = asrResult.text
+            // 如果有分段信息，添加时间戳标记方便 AI 分析
+            if (asrResult.segments && asrResult.segments.length > 0) {
+              transcript = asrResult.segments
+                .map(s => `[${formatSec(s.start)}-${formatSec(s.end)}] ${s.text}`)
+                .join('\n')
+            }
+            console.log(`[Pipeline:${taskId}] Stage 2: ASR 成功，转写文本长度: ${transcript.length}`)
+            sendAILog(taskId, `✅ 语音转写完成，共 ${transcript.length} 个字符`)
+
+            // 保存转写产物文件 — 按日期/视频名分文件夹
+            try {
+              const { writeFileSync } = await import('fs')
+
+              // 按时间划分文件夹: ~/ai-cut-output/YYYY-MM-DD/视频名/
+              const now = new Date()
+              const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+              const videoBaseName = task.videoMeta.fileName.replace(/\.[^.]+$/, '') // 去掉扩展名
+              const outputBaseDir = join(homedir(), 'ai-cut-output', dateStr, videoBaseName)
+              if (!existsSync(outputBaseDir)) mkdirSync(outputBaseDir, { recursive: true })
 
             // 保存纯文本版本（带时间线）
             const txtPath = join(outputBaseDir, 'transcript.txt')
@@ -483,9 +528,10 @@ async function runProcessingPipeline(taskId: string): Promise<void> {
             // 将路径记录到 task 上以便后续使用
             task.transcriptPaths = { txt: txtPath, json: jsonPath }
             task.outputDir = outputBaseDir
-          } catch (saveErr: any) {
-            console.warn(`[Pipeline:${taskId}] 保存转写产物失败:`, saveErr)
-          }
+            } catch (saveErr: any) {
+              console.warn(`[Pipeline:${taskId}] 保存转写产物失败:`, saveErr)
+            }
+          } // 关闭质量检测 else 块
         } else {
           // ASR 返回空文本，使用占位
           console.log(`[Pipeline:${taskId}] Stage 2: ASR 返回空文本，使用占位`)
@@ -677,9 +723,16 @@ async function runProcessingPipeline(taskId: string): Promise<void> {
         const outputDir = task.outputDir || join(homedir(), 'ai-cut-output', new Date().toISOString().split('T')[0], task.videoMeta.fileName.replace(/\.[^.]+$/, ''))
         if (!existsSync(outputDir)) mkdirSync(outputDir, { recursive: true })
 
-        // 创建 clips 子目录
+        // 创建 clips 子目录（先清空旧文件，避免多次分析结果叠加）
         const clipsDir = join(outputDir, 'clips')
-        if (!existsSync(clipsDir)) mkdirSync(clipsDir, { recursive: true })
+        if (existsSync(clipsDir)) {
+          const oldFiles = readdirSync(clipsDir).filter(f => f.endsWith('.mp4'))
+          for (const f of oldFiles) {
+            try { unlinkSync(join(clipsDir, f)) } catch (_e) { /* ignore */ }
+          }
+        } else {
+          mkdirSync(clipsDir, { recursive: true })
+        }
 
         // 切割每个 clip
         for (let i = 0; i < task.result.clips.length; i++) {
@@ -701,7 +754,14 @@ async function runProcessingPipeline(taskId: string): Promise<void> {
         // 切割精华版片段
         if (task.result.summary.length > 0) {
           const summaryDir = join(outputDir, 'summary')
-          if (!existsSync(summaryDir)) mkdirSync(summaryDir, { recursive: true })
+          if (existsSync(summaryDir)) {
+            const oldFiles = readdirSync(summaryDir).filter(f => f.endsWith('.mp4'))
+            for (const f of oldFiles) {
+              try { unlinkSync(join(summaryDir, f)) } catch (_e) { /* ignore */ }
+            }
+          } else {
+            mkdirSync(summaryDir, { recursive: true })
+          }
           for (let i = 0; i < task.result.summary.length; i++) {
             if (isCancelled()) break
             const seg = task.result.summary[i]

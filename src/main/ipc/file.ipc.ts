@@ -92,6 +92,10 @@ export function registerFileIPC(): void {
   // 用默认程序打开文件
   ipcMain.handle(IPC_CHANNELS.FILE_OPEN, async (_event, filePath: string) => {
     try {
+      const fs = await import('fs')
+      if (!filePath || !fs.existsSync(filePath)) {
+        return { success: false, error: '文件不存在: ' + filePath }
+      }
       await shell.openPath(filePath)
       return { success: true }
     } catch (err: any) {
@@ -102,8 +106,31 @@ export function registerFileIPC(): void {
   // 在 Finder/资源管理器 中显示文件
   ipcMain.handle(IPC_CHANNELS.FILE_SHOW_IN_FOLDER, async (_event, filePath: string) => {
     try {
-      shell.showItemInFolder(filePath)
-      return { success: true }
+      const fs = await import('fs')
+      const path = await import('path')
+
+      if (filePath && fs.existsSync(filePath)) {
+        // 文件存在，直接在 Finder 中显示
+        shell.showItemInFolder(filePath)
+        return { success: true }
+      }
+
+      // 文件不存在，尝试打开父目录
+      if (filePath) {
+        const parentDir = path.dirname(filePath)
+        if (fs.existsSync(parentDir)) {
+          shell.openPath(parentDir)
+          return { success: true, fallback: 'parent_dir' }
+        }
+        // 再尝试上一级目录（如 clips/ 的上级 outputDir）
+        const grandParentDir = path.dirname(parentDir)
+        if (fs.existsSync(grandParentDir)) {
+          shell.openPath(grandParentDir)
+          return { success: true, fallback: 'grandparent_dir' }
+        }
+      }
+
+      return { success: false, error: '文件或目录不存在: ' + filePath }
     } catch (err: any) {
       return { success: false, error: err.message }
     }

@@ -27,7 +27,13 @@ function applyTheme(_theme: ThemeMode) {
 function loadFromStorage(): AppSettings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
-    if (raw) return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) }
+    if (raw) {
+      const saved = JSON.parse(raw)
+      const merged = { ...DEFAULT_SETTINGS, ...saved }
+      // 强制使用最新默认模型，忽略本地存储的旧模型值
+      merged.llm = { ...merged.llm, model: DEFAULT_SETTINGS.llm.model }
+      return merged
+    }
   } catch { /* ignore */ }
   return { ...DEFAULT_SETTINGS }
 }

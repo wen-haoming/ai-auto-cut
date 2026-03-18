@@ -115,6 +115,26 @@ const { projectFiles, addVideo, addChildToVideo, setProjectFiles } = useProjectS
       return { ...f, children: newChildren }
     })
 
+    // 5. 子节点数量过多时（>30），折叠为汇总节点，避免侧边栏被淹没
+    files = files.map((f) => {
+      if (f.type !== 'video' || !f.children) return f
+      const clipChildren = f.children.filter((c) => c.type === 'clip')
+      if (clipChildren.length > 30) {
+        needUpdate = true
+        const nonClipChildren = f.children.filter((c) => c.type !== 'clip')
+        const summaryNode = {
+          id: `bulk-clips-${f.id}`,
+          name: `切片集 (${clipChildren.length}段)`,
+          type: 'clip' as const,
+          path: clipChildren[0]?.path || '',
+          status: 'done' as const,
+          createdAt: Date.now()
+        }
+        return { ...f, children: [summaryNode, ...nonClipChildren] }
+      }
+      return f
+    })
+
     if (needUpdate) {
       console.log('[App] Cleaned up legacy data')
       setProjectFiles(files)
@@ -170,20 +190,31 @@ const { projectFiles, addVideo, addChildToVideo, setProjectFiles } = useProjectS
           }
 
           // 直接将子节点添加到视频下，不再创建时间文件夹
-          // 添加 clips
-          for (const clip of clips) {
-            // 从文件名提取标题：如 "01_巴菲特收购汽车经销商集团.mp4"
-            const title = clip.name
-              .replace(/^\d+_/, '')
-              .replace(/\.mp4$/, '')
+          // 添加 clips（如果数量超过 30 个，只添加一个汇总节点，避免侧边栏被淹没）
+          if (clips.length > 30) {
             addChildToVideo(videoNode.id, {
-              id: `disk-clip-${dateStr}-${videoName}-${clip.name}`,
-              name: title || clip.name,
+              id: `disk-clips-${dateStr}-${videoName}`,
+              name: `切片集 (${clips.length}段)`,
               type: 'clip',
-              path: clip.path,
+              path: folderPath,
               status: 'done',
               createdAt: Date.now()
             })
+          } else {
+            for (const clip of clips) {
+              // 从文件名提取标题：如 "01_巴菲特收购汽车经销商集团.mp4"
+              const title = clip.name
+                .replace(/^\d+_/, '')
+                .replace(/\.mp4$/, '')
+              addChildToVideo(videoNode.id, {
+                id: `disk-clip-${dateStr}-${videoName}-${clip.name}`,
+                name: title || clip.name,
+                type: 'clip',
+                path: clip.path,
+                status: 'done',
+                createdAt: Date.now()
+              })
+            }
           }
 
           // 添加 summaries
