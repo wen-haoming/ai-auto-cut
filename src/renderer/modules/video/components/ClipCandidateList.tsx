@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { formatTime, formatDuration } from '@shared/utils/timecode'
 import { Play, Star } from 'lucide-react'
 import type { ClipCandidate } from '@shared/types/task'
@@ -8,19 +9,38 @@ interface ClipCandidateListProps {
   onJumpTo: (time: number) => void
   /** 点击播放切片：以独立片段方式播放 */
   onPlayClip?: (clip: ClipCandidate) => void
+  /** 当前选中/高亮的切片 ID */
+  activeClipId?: string | null
 }
 
-export function ClipCandidateList({ clips, onToggleSelect, onJumpTo, onPlayClip }: ClipCandidateListProps) {
+export function ClipCandidateList({ clips, onToggleSelect, onJumpTo, onPlayClip, activeClipId }: ClipCandidateListProps) {
+  const itemRefs = useRef<Map<string, HTMLDivElement>>(new Map())
+
+  // 当 activeClipId 变化时，自动滚动到对应切片
+  useEffect(() => {
+    if (activeClipId) {
+      const el = itemRefs.current.get(activeClipId)
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+      }
+    }
+  }, [activeClipId])
+
   return (
     <div className="space-y-1 py-1">
-      {clips.map((clip) => (
+      {clips.map((clip) => {
+        const isActive = clip.id === activeClipId
+        return (
         <div
           key={clip.id}
+          ref={(el) => { if (el) itemRefs.current.set(clip.id, el); else itemRefs.current.delete(clip.id) }}
           className={`
             panel-card px-3 py-2 cursor-pointer group transition-colors duration-100
-            ${clip.selected
-              ? 'border-brand-blue/30 bg-brand-blue/5'
-              : 'panel-card-hover'}
+            ${isActive
+              ? 'border-brand-blue bg-brand-blue/10 shadow-[0_0_8px_rgba(41,204,255,0.15)]'
+              : clip.selected
+                ? 'border-brand-blue/30 bg-brand-blue/5'
+                : 'panel-card-hover'}
           `}
           onClick={() => onPlayClip ? onPlayClip(clip) : onJumpTo(clip.startTime)}
         >
@@ -67,7 +87,8 @@ export function ClipCandidateList({ clips, onToggleSelect, onJumpTo, onPlayClip 
             </div>
           </div>
         </div>
-      ))}
+        )
+      })}
     </div>
   )
 }

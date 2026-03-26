@@ -347,6 +347,32 @@ export function registerTaskIPC(): void {
       return { success: false, message: err.message || '网络连接失败' }
     }
   })
+
+  // ============================================================
+  // AI Chat 对话
+  // ============================================================
+  ipcMain.handle(IPC_CHANNELS.AI_CHAT_SEND, async (_event, chatId: string, userMessage: string, context: any) => {
+    try {
+      const { runAIChatStream } = await import('../services/ai.service')
+      const result = await runAIChatStream(
+        chatId,
+        llmConfig.apiKey,
+        llmConfig.model,
+        userMessage,
+        context
+      )
+      return { success: true, text: result }
+    } catch (err: any) {
+      // 发送错误事件到 renderer
+      const windows = BrowserWindow.getAllWindows()
+      for (const win of windows) {
+        if (!win.isDestroyed()) {
+          win.webContents.send(IPC_CHANNELS.AI_CHAT_STREAM_ERROR, chatId, err.message)
+        }
+      }
+      return { success: false, error: err.message }
+    }
+  })
 }
 
 /** 处理阶段定义 */

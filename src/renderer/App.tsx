@@ -3,8 +3,8 @@ import { useTaskStore } from './store/useTaskStore'
 import { useSettingsStore } from './modules/ai'
 import { useProjectStore } from './modules/filesystem'
 import { AppShell } from './layouts/AppShell'
+import { HomePage } from './pages/HomePage'
 import { ImportPage } from './pages/ImportPage'
-import { ProcessingPage } from './pages/ProcessingPage'
 import { ResultsPage } from './pages/ResultsPage'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -277,14 +277,16 @@ const { projectFiles, addVideo, addChildToVideo, setProjectFiles } = useProjectS
 
   const renderPage = () => {
     switch (currentPage) {
+      case 'home':
+        return <HomePage />
       case 'import':
         return <ImportPage />
       case 'processing':
-        return <ProcessingPage key={currentTask?.id || 'no-task'} />
+        return <ResultsPage key={currentTask?.id || 'no-task'} />
       case 'results':
         return <ResultsPage />
       default:
-        return <ImportPage />
+        return <HomePage />
     }
   }
 

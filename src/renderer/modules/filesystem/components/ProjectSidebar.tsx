@@ -1,493 +1,133 @@
 import { useProjectStore } from '../store/useProjectStore'
 import { useTaskStore } from '../../../store/useTaskStore'
-import { formatDuration, formatTime } from '@shared/utils/timecode'
+import { formatDuration, formatFileSize } from '@shared/utils/timecode'
 import {
   Film,
   Scissors,
   Zap,
-  FileText,
-  ChevronRight,
-  ChevronDown,
   Plus,
-  MoreHorizontal,
   Trash2,
   Play,
-  FolderOpen,
   Video,
-  ExternalLink,
-  Captions,
-  Download,
-  Clock,
   Link,
   X,
-  Loader2
+  Loader2,
+  Clock
 } from 'lucide-react'
-import { Dropdown, Tooltip, message, Modal, Progress } from 'antd'
-import type { ProjectFileNode, ProjectNodeType } from '@shared/types/settings'
+import { Tooltip, message, Modal, Progress } from 'antd'
 import { useCallback, useRef, useState, useEffect } from 'react'
+import type { Task } from '@shared/types/task'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const electronAPI = (window as any).electronAPI as any
 
-function getNodeIcon(type: ProjectNodeType, className = 'w-3.5 h-3.5') {
-  switch (type) {
-    case 'video':
-      return <Video className={`${className} text-brand-blue`} />
-    case 'clip':
-      return <Scissors className={`${className} text-functional-success`} />
-    case 'summary':
-      return <Zap className={`${className} text-brand-orange`} />
-    case 'subtitle':
-      return <Captions className={`${className} text-functional-warning`} />
-    case 'folder':
-      return <Clock className={`${className} text-brand-purple`} />
-    default:
-      return <Film className={`${className} text-text-muted`} />
-  }
-}
-
-function getStatusDot(status?: string) {
-  if (!status) return null
-  const colorMap: Record<string, string> = {
-    pending: 'bg-text-muted',
-    processing: 'bg-functional-warning',
-    done: 'bg-functional-success',
-    error: 'bg-functional-error'
-  }
-  return <div className={`w-1.5 h-1.5 rounded-full ${colorMap[status] || 'bg-text-muted'}`} />
-}
-
-function FileTreeNode({ node, depth = 0, parentFolderId, parentVideoPath }: { node: ProjectFileNode; depth?: number; parentFolderId?: string; parentVideoPath?: string }) {
-  const { selectedNodeId, setSelectedNodeId, expandedIds, toggleExpanded, removeNode } =
-    useProjectStore()
-  const { setCurrentPage, setPreviewTime, setPreviewClipRange, setCurrentTask, loadTaskFromHistory, openTab, openTabs, activeTabId, currentPage: storePage, taskHistory } = useTaskStore()
-  const isSelected = selectedNodeId === node.id
-  const isExpanded = expandedIds.has(node.id)
-  const hasChildren = node.children && node.children.length > 0
-  const isVideo = node.type === 'video'
-  const isFolder = node.type === 'folder'
-  const isExpandable = hasChildren || isVideo || isFolder
+/** 视频卡片组件 */
+function VideoCard({ task, isActive, onOpen, onDelete }: {
+  task: Task
+  isActive: boolean
+  onOpen: (task: Task) => void
+  onDelete: (taskId: string) => void
+}) {
+  const clipCount = task.result?.clips?.length || 0
+  const selectedCount = task.result?.clips?.filter((c) => c.selected).length || 0
+  const summaryCount = task.result?.summary?.length || 0
+  const fileName = task.videoMeta?.fileName?.replace(/\.[^.]+$/, '') || '未知视频'
 
   return (
-    <div>
-      <div
-        className={`
-          group flex items-center gap-1.5 h-7 px-1.5 rounded-sm cursor-pointer transition-colors duration-100
-          ${isSelected ? 'bg-brand-blue/15 text-text-primary' : 'hover:bg-surface-700 text-text-secondary'}
-        `}
-        style={{ paddingLeft: `${depth * 14 + 6}px` }}
-        onClick={() => {
-          setSelectedNodeId(node.id)
-          if (hasChildren || isVideo || isFolder) {
-            toggleExpanded(node.id)
-          }
+    <div
+      className={`
+        group relative rounded-lg overflow-hidden cursor-pointer transition-all duration-150
+        border
+        ${isActive
+          ? 'border-brand-blue/50 bg-brand-blue/8 shadow-[0_0_8px_rgba(41,204,255,0.1)]'
+          : 'border-surface-700 bg-surface-800 hover:border-surface-600 hover:bg-surface-750'
+        }
+      `}
+      onClick={() => onOpen(task)}
+    >
+      {/* 缩略图区域 */}
+      <div className="relative w-full h-20 bg-surface-900 flex items-center justify-center overflow-hidden">
+        <Film className="w-7 h-7 text-text-dim opacity-15" />
 
-          // 判断当前活动 tab 是否正在分析中
-          const activeTab = openTabs.find((t) => t.id === activeTabId)
-          const isActiveTabProcessing = activeTab?.page === 'processing' || storePage === 'processing'
+        {/* 悬浮播放按钮 */}
+        <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-black/30">
+          <div className="w-8 h-8 rounded-full bg-brand-blue/90 flex items-center justify-center">
+            <Play className="w-4 h-4 text-white ml-0.5" />
+          </div>
+        </div>
 
-          // 点击 video 节点时：跳转到 import 页面，自动加载该视频
-          if (node.type === 'video') {
-            if (isActiveTabProcessing) {
-              // 当前 tab 正在分析，新开 tab
-              openTab({
-                id: `video-${node.id}-${Date.now()}`,
-                label: node.name,
-                page: 'import',
-                taskId: null,
-                videoPath: node.path || null
-              })
-            } else {
-              setCurrentPage('import')
-            }
-          }
-          // 点击 folder 节点（历史记录）时：恢复历史任务并跳转到结果页
-          if (node.type === 'folder') {
-            const taskId = node.id.replace('folder-', '')
-            const historyTask = loadTaskFromHistory(taskId)
-            if (historyTask) {
-              if (isActiveTabProcessing) {
-                openTab({
-                  id: `result-${taskId}-${Date.now()}`,
-                  label: historyTask.videoMeta?.fileName || node.name,
-                  page: 'results',
-                  taskId: historyTask.id,
-                  videoPath: historyTask.videoMeta?.filePath || null
-                })
-              } else {
-                setCurrentTask(historyTask)
-                setCurrentPage('results')
-              }
-            }
-          }
-          // 点击切片/精华版时跳转到 results 页并设置播放范围
-          if (node.type === 'clip' || node.type === 'summary') {
-            if (node.startTime !== undefined) {
-              const folderId = parentFolderId || node.parentId
-              let historyTask = null as any
-              if (folderId) {
-                const taskId = folderId.replace('folder-', '')
-                historyTask = loadTaskFromHistory(taskId)
-              }
-              // 如果通过 folderId 找不到历史任务，尝试通过父视频路径匹配
-              // 使用 filter + sort 获取最新的匹配任务（而非 find 返回第一个）
-              if (!historyTask && parentVideoPath) {
-                const matched = taskHistory
-                  .filter((t) => t.videoMeta?.filePath === parentVideoPath && (t.status === 'review' || t.status === 'exported'))
-                  .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
-                historyTask = matched[0] || taskHistory.find((t) => t.videoMeta?.filePath === parentVideoPath) || null
-              }
+        {/* 时长标签 */}
+        <div className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-black/70 text-[10px] text-white font-mono leading-none">
+          {formatDuration(task.videoMeta?.duration || 0)}
+        </div>
 
-              // 找不到历史任务时，fallback 到导入页面加载父视频
-              if (!historyTask) {
-                if (parentVideoPath) {
-                  useTaskStore.getState().setVideoPath(parentVideoPath)
-                  setCurrentPage('import')
-                }
-                return
-              }
+        {/* 状态标签 */}
+        <div className={`absolute top-1 left-1 px-1 py-0.5 rounded text-[10px] font-medium leading-none ${
+          task.status === 'exported'
+            ? 'bg-functional-success/20 text-functional-success'
+            : task.status === 'review'
+              ? 'bg-brand-blue/20 text-brand-blue'
+              : 'bg-surface-700 text-text-muted'
+        }`}>
+          {task.status === 'exported' ? '已导出' : task.status === 'review' ? '待审阅' : task.status}
+        </div>
 
-              if (isActiveTabProcessing && historyTask) {
-                openTab({
-                  id: `clip-${node.id}-${Date.now()}`,
-                  label: historyTask.videoMeta?.fileName || node.name,
-                  page: 'results',
-                  taskId: historyTask.id,
-                  videoPath: historyTask.videoMeta?.filePath || null
-                })
-                // 延迟一帧设置预览时间，等新 tab 激活后
-                setTimeout(() => {
-                  setPreviewTime(node.startTime!)
-                  if (node.endTime !== undefined) {
-                    setPreviewClipRange({ start: node.startTime!, end: node.endTime })
-                  }
-                }, 0)
-              } else {
-                setCurrentTask(historyTask)
-                setPreviewTime(node.startTime)
-                if (node.endTime !== undefined) {
-                  setPreviewClipRange({ start: node.startTime, end: node.endTime })
-                } else {
-                  setPreviewClipRange(null)
-                }
-                setCurrentPage('results')
-              }
-            } else if (node.path) {
-              const folderId = parentFolderId || node.parentId
-              let historyTask = null as any
-              if (folderId) {
-                const taskId = folderId.replace('folder-', '')
-                historyTask = loadTaskFromHistory(taskId)
-              }
-              // 如果通过 folderId 找不到历史任务，尝试通过父视频路径匹配
-              // 使用 filter + sort 获取最新的匹配任务
-              if (!historyTask && parentVideoPath) {
-                const matched = taskHistory
-                  .filter((t) => t.videoMeta?.filePath === parentVideoPath && (t.status === 'review' || t.status === 'exported'))
-                  .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
-                historyTask = matched[0] || taskHistory.find((t) => t.videoMeta?.filePath === parentVideoPath) || null
-              }
+        {/* 活动指示器 */}
+        {isActive && (
+          <div className="absolute top-1 right-1 w-2 h-2 rounded-full bg-brand-blue shadow-[0_0_4px_rgba(41,204,255,0.6)]" />
+        )}
 
-              // 找不到历史任务时，fallback 到导入页面加载父视频
-              if (!historyTask) {
-                if (parentVideoPath) {
-                  useTaskStore.getState().setVideoPath(parentVideoPath)
-                  setCurrentPage('import')
-                }
-                return
-              }
-
-              if (isActiveTabProcessing) {
-                openTab({
-                  id: `clip-${node.id}-${Date.now()}`,
-                  label: historyTask.videoMeta?.fileName || node.name,
-                  page: 'results',
-                  taskId: historyTask.id,
-                  videoPath: historyTask.videoMeta?.filePath || null
-                })
-              } else {
-                setCurrentTask(historyTask)
-                setPreviewClipRange(null)
-                setPreviewTime(0)
-                setCurrentPage('results')
-              }
-            }
-          }
-          // 点击字幕节点时：如果有文件路径则打开，否则跳转到结果页字幕 Tab
-          if (node.type === 'subtitle') {
-            if (node.path && electronAPI?.openFile) {
-              electronAPI.openFile(node.path)
-            } else {
-              setCurrentPage('results')
-            }
-          }
-        }}
-      >
-        {isExpandable ? (
+        {/* 删除按钮 */}
+        <Tooltip title="删除" mouseEnterDelay={0.5}>
           <button
-            className="w-3.5 h-3.5 flex items-center justify-center text-text-muted shrink-0 bg-transparent border-none cursor-pointer p-0"
-            onClick={(e) => { e.stopPropagation(); toggleExpanded(node.id) }}
+            onClick={(e) => { e.stopPropagation(); onDelete(task.id) }}
+            className="absolute top-1 right-1 p-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity bg-black/50 hover:bg-functional-error/80 text-white/70 hover:text-white border-none cursor-pointer"
           >
-            {isExpanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
+            <Trash2 className="w-3 h-3" />
           </button>
-        ) : (
-          <div className="w-3.5 shrink-0" />
-        )}
-
-        {getNodeIcon(node.type)}
-
-        <span className="text-xs truncate flex-1" title={node.name}>
-          {node.name}
-        </span>
-
-        {getStatusDot(node.status)}
-
-        {node.duration !== undefined && (
-          <span className="text-xs text-text-dim shrink-0">
-            {node.startTime !== undefined && node.endTime !== undefined
-              ? `${formatTime(node.startTime)}-${formatTime(node.endTime)}`
-              : formatDuration(node.duration)
-            }
-          </span>
-        )}
-
-        {/* folder 类型节点显示导出按钮 */}
-        {isFolder && (
-          <Tooltip title="在 Finder 中打开" mouseEnterDelay={0.3}>
-            <button
-              className="p-0 opacity-0 group-hover:opacity-100 text-brand-blue hover:text-brand-blue/80 bg-transparent border-none cursor-pointer shrink-0"
-              onClick={async (e) => {
-                e.stopPropagation()
-                if (node.path && electronAPI?.showInFolder) {
-                  await electronAPI.showInFolder(node.path)
-                } else {
-                  // 尝试通过 task 获取输出目录
-                  const task = useTaskStore.getState().currentTask
-                  if (task?.outputDir && electronAPI?.showInFolder) {
-                    await electronAPI.showInFolder(task.outputDir)
-                  } else if (task?.id && electronAPI?.exportClips) {
-                    // 触发导出切片
-                    message.loading({ content: '正在导出视频切片...', key: 'export' })
-                    try {
-                      const result = await electronAPI.exportClips(task.id)
-                      message.success({ content: `导出完成！共 ${result.results?.length || 0} 个文件`, key: 'export' })
-                      if (result.outputDir && electronAPI.showInFolder) {
-                        await electronAPI.showInFolder(result.outputDir)
-                      }
-                    } catch (err: any) {
-                      message.error({ content: `导出失败: ${err.message}`, key: 'export' })
-                    }
-                  } else {
-                    message.info('输出目录不可用')
-                  }
-                }
-              }}
-            >
-              <Download className="w-3 h-3" />
-            </button>
-          </Tooltip>
-        )}
-
-        <Dropdown
-          trigger={['click']}
-          menu={{
-            items: [
-              { key: 'play', icon: <Play className="w-3.5 h-3.5" />, label: '预览', onClick: () => {
-                if ((node.type === 'clip' || node.type === 'summary') && node.startTime !== undefined) {
-                  setPreviewTime(node.startTime)
-                  if (node.endTime !== undefined) {
-                    setPreviewClipRange({ start: node.startTime, end: node.endTime })
-                  }
-                  setCurrentPage('results')
-                }
-              }},
-              { key: 'open-folder', icon: <FolderOpen className="w-3.5 h-3.5" />, label: '打开文件位置', onClick: async () => {
-                if (!electronAPI?.showInFolder) return
-
-                try {
-                  // 1. 如果节点有文件路径，先尝试直接打开
-                  if (node.path) {
-                    const result = await electronAPI.showInFolder(node.path)
-                    if (result?.success) return
-                  }
-
-                  // 2. fallback: 通过当前任务或历史任务获取 outputDir
-                  const state = useTaskStore.getState()
-                  let outputDir = state.currentTask?.outputDir
-
-                  // 3. 从历史任务中通过父视频路径查找 outputDir
-                  if (!outputDir && parentVideoPath) {
-                    const matched = state.taskHistory
-                      .filter((t: any) => t.videoMeta?.filePath === parentVideoPath && t.outputDir)
-                      .sort((a: any, b: any) => (b.updatedAt || 0) - (a.updatedAt || 0))
-                    outputDir = matched[0]?.outputDir
-                  }
-
-                  // 4. 如果找到 outputDir，根据节点类型打开对应的子目录
-                  if (outputDir) {
-                    let targetDir = outputDir
-                    if (node.type === 'clip') {
-                      targetDir = outputDir + '/clips'
-                    } else if (node.type === 'summary') {
-                      targetDir = outputDir + '/summary'
-                    }
-                    const result = await electronAPI.showInFolder(targetDir)
-                    if (result?.success) return
-                    // 如果子目录不存在，尝试打开 outputDir 本身
-                    await electronAPI.showInFolder(outputDir)
-                    return
-                  }
-
-                  // 5. 最后的 fallback：通过父视频文件的同级目录推断输出目录
-                  if (parentVideoPath) {
-                    await electronAPI.showInFolder(parentVideoPath)
-                    return
-                  }
-
-                  message.info('文件尚未导出，请先在结果页点击「导出」')
-                } catch (err) {
-                  console.error('打开文件位置失败:', err)
-                  message.error('打开文件位置失败')
-                }
-              }},
-              { key: 'open-file', icon: <ExternalLink className="w-3.5 h-3.5" />, label: '用默认程序打开', onClick: async () => {
-                if (node.path && electronAPI?.openFile) {
-                  const result = await electronAPI.openFile(node.path)
-                  if (!result?.success) {
-                    message.info('文件不存在或无法打开，可能尚未导出')
-                  }
-                } else {
-                  message.info('文件尚未导出，请先在结果页点击「导出」')
-                }
-              }},
-              { type: 'divider' },
-              { key: 'delete', icon: <Trash2 className="w-3.5 h-3.5" />, label: '删除', danger: true, onClick: () => {
-                // 收集该节点及其子节点的所有文件路径
-                const collectPaths = (n: ProjectFileNode): string[] => {
-                  const paths: string[] = []
-                  if (n.path) paths.push(n.path)
-                  if (n.children) {
-                    for (const child of n.children) {
-                      paths.push(...collectPaths(child))
-                    }
-                  }
-                  return paths
-                }
-
-                const isVideoNode = node.type === 'video'
-                const isFolderNode = node.type === 'folder'
-
-                if (isVideoNode) {
-                  // 视频节点 = 软删除：只从项目列表中移除，不删除原始视频文件
-                  Modal.confirm({
-                    title: '从项目中移除视频',
-                    content: `将「${node.name}」从项目列表中移除，不会删除原始视频文件。`,
-                    okText: '移除',
-                    okType: 'danger',
-                    cancelText: '取消',
-                    centered: true,
-                    onOk: () => {
-                      removeNode(node.id)
-                      message.success('已从项目中移除')
-                    }
-                  })
-                } else if (isFolderNode) {
-                  // 切片集（folder）= 硬删除：删除产出文件 + 从树中移除
-                  Modal.confirm({
-                    title: '删除切片集',
-                    content: `将删除「${node.name}」及其所有产出文件（移到废纸篓），此操作不可撤销。`,
-                    okText: '删除',
-                    okType: 'danger',
-                    cancelText: '取消',
-                    centered: true,
-                    onOk: async () => {
-                      // 1. 删除整个文件夹
-                      if (node.path && electronAPI?.deleteFile) {
-                        try {
-                          await electronAPI.deleteFile(node.path, true)
-                        } catch (err: any) {
-                          console.error('[Delete] folder error:', err)
-                        }
-                      } else if (electronAPI?.deleteFile) {
-                        const pathsToDelete = collectPaths(node)
-                        for (const p of pathsToDelete) {
-                          try {
-                            await electronAPI.deleteFile(p, true)
-                          } catch (err: any) {
-                            console.error('[Delete] file error:', err)
-                          }
-                        }
-                      }
-                      // 2. 从文件树中移除
-                      removeNode(node.id)
-                      message.success('切片集已删除')
-                    }
-                  })
-                } else {
-                  // 其他节点（单个切片/字幕等）= 硬删除
-                  Modal.confirm({
-                    title: '确认删除',
-                    content: node.path
-                      ? `将删除「${node.name}」的本地文件（移到废纸篓）`
-                      : `确定要移除「${node.name}」吗？`,
-                    okText: '删除',
-                    okType: 'danger',
-                    cancelText: '取消',
-                    centered: true,
-                    onOk: async () => {
-                      if (node.path && electronAPI?.deleteFile) {
-                        try {
-                          await electronAPI.deleteFile(node.path, true)
-                        } catch (err: any) {
-                          console.error('[Delete] file error:', err)
-                        }
-                      }
-                      removeNode(node.id)
-                      message.success('已删除')
-                    }
-                  })
-                }
-              }}
-            ]
-          }}
-        >
-          <button
-            className="p-0 opacity-0 group-hover:opacity-100 text-text-muted hover:text-text-secondary bg-transparent border-none cursor-pointer"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <MoreHorizontal className="w-3.5 h-3.5" />
-          </button>
-        </Dropdown>
+        </Tooltip>
       </div>
 
-      {isExpanded && hasChildren && (
-        <div>
-          {node.children!.map((child) => (
-            <FileTreeNode
-              key={child.id}
-              node={child}
-              depth={depth + 1}
-              parentFolderId={node.type === 'folder' ? node.id : parentFolderId}
-              parentVideoPath={node.type === 'video' ? node.path : parentVideoPath}
-            />
-          ))}
-        </div>
-      )}
+      {/* 信息区域 */}
+      <div className="px-2 py-1.5 space-y-1">
+        {/* 标题 */}
+        <h4 className="text-xs font-medium text-text-primary truncate m-0" title={task.videoMeta?.fileName}>
+          {fileName}
+        </h4>
 
-      {isExpanded && (isVideo || isFolder) && !hasChildren && (
-        <div
-          className="h-6 flex items-center text-xs text-text-dim italic"
-          style={{ paddingLeft: `${(depth + 1) * 14 + 6}px` }}
-        >
-          {isFolder ? '暂无切片' : '暂无生成内容'}
+        {/* 统计信息 */}
+        <div className="flex items-center gap-2 text-[10px] text-text-dim">
+          {clipCount > 0 && (
+            <span className="flex items-center gap-0.5">
+              <Scissors className="w-2.5 h-2.5 text-functional-success" />
+              {selectedCount}/{clipCount}
+            </span>
+          )}
+          {summaryCount > 0 && (
+            <span className="flex items-center gap-0.5">
+              <Zap className="w-2.5 h-2.5 text-brand-orange" />
+              {summaryCount}段
+            </span>
+          )}
+          <span className="ml-auto">
+            {formatFileSize(task.videoMeta?.fileSize || 0)}
+          </span>
         </div>
-      )}
+      </div>
     </div>
   )
 }
 
 export function ProjectSidebar() {
-  const { projectFiles, addVideo } = useProjectStore()
+  const { addVideo } = useProjectStore()
+  const {
+    taskHistory,
+    currentTask,
+    setCurrentTask,
+    setCurrentPage,
+    removeTaskFromHistory
+  } = useTaskStore()
+
   const fileInputRef = useRef<HTMLInputElement>(null)
   const sidebarRef = useRef<HTMLDivElement>(null)
 
@@ -498,6 +138,11 @@ export function ProjectSidebar() {
   const [downloadProgress, setDownloadProgress] = useState(0)
   const [downloadMsg, setDownloadMsg] = useState('')
   const urlInputRef = useRef<HTMLInputElement>(null)
+
+  // 只展示已完成的任务
+  const completedTasks = taskHistory.filter(
+    (t) => (t.status === 'review' || t.status === 'exported') && t.result
+  )
 
   // 判断是否为支持的视频链接
   const isSupportedUrl = (url: string) => {
@@ -533,7 +178,6 @@ export function ProjectSidebar() {
         setShowUrlInput(false)
         setUrlValue('')
 
-        // 自动添加到媒体列表
         if (result?.filePath) {
           addVideo({
             id: `video-${Date.now()}`,
@@ -586,7 +230,6 @@ export function ProjectSidebar() {
         setDownloading(false)
         message.error(result.error || '下载失败')
       }
-      // 成功时由 onDownloadComplete 回调处理
     } catch (err: any) {
       setDownloading(false)
       message.error(`下载失败: ${err.message}`)
@@ -605,11 +248,14 @@ export function ProjectSidebar() {
           children: [],
           createdAt: Date.now()
         })
+        // 直接跳转到导入配置页
+        useTaskStore.getState().setVideoPath(path)
+        setCurrentPage('import')
       }
     } else {
       fileInputRef.current?.click()
     }
-  }, [addVideo])
+  }, [addVideo, setCurrentPage])
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -649,6 +295,27 @@ export function ProjectSidebar() {
     },
     [addVideo]
   )
+
+  const handleOpenTask = useCallback((task: Task) => {
+    setCurrentTask(task)
+    setCurrentPage('results')
+  }, [setCurrentTask, setCurrentPage])
+
+  const handleDeleteTask = useCallback((taskId: string) => {
+    const task = taskHistory.find((t) => t.id === taskId)
+    Modal.confirm({
+      title: '删除任务记录',
+      content: `确定要删除「${task?.videoMeta?.fileName || '未知'}」的分析记录吗？`,
+      okText: '删除',
+      okType: 'danger',
+      cancelText: '取消',
+      centered: true,
+      onOk: () => {
+        removeTaskFromHistory(taskId)
+        message.success('已删除')
+      }
+    })
+  }, [taskHistory, removeTaskFromHistory])
 
   return (
     <div
@@ -726,14 +393,12 @@ export function ProjectSidebar() {
             </button>
           </div>
 
-          {/* 支持的平台提示 */}
           {!downloading && !urlValue && (
             <p className="text-2xs text-text-dim px-0.5 m-0">
               支持 bilibili.com · youtube.com
             </p>
           )}
 
-          {/* 下载进度 */}
           {downloading && (
             <div className="space-y-1">
               <Progress
@@ -750,13 +415,13 @@ export function ProjectSidebar() {
         </div>
       )}
 
-      {/* 文件树 */}
-      <div className="flex-1 overflow-y-auto py-1 px-1">
-        {projectFiles.length === 0 ? (
+      {/* 视频卡片列表 */}
+      <div className="flex-1 overflow-y-auto p-2 space-y-2">
+        {completedTasks.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full px-4 py-8">
             <Film className="w-6 h-6 text-text-dim mb-2" />
-            <p className="text-xs text-text-dim mb-0.5">暂无素材</p>
-            <p className="text-xs text-text-dim mb-3">拖拽或点击添加</p>
+            <p className="text-xs text-text-dim mb-0.5">暂无已完成视频</p>
+            <p className="text-xs text-text-dim mb-3">添加视频并开始分析</p>
             <button
               onClick={handleAddVideo}
               className="text-xs text-brand-blue hover:text-brand-blue/80 cursor-pointer bg-transparent border-none flex items-center gap-1"
@@ -766,15 +431,25 @@ export function ProjectSidebar() {
             </button>
           </div>
         ) : (
-          projectFiles.map((node) => <FileTreeNode key={node.id} node={node} />)
+          completedTasks.map((task) => (
+            <VideoCard
+              key={task.id}
+              task={task}
+              isActive={currentTask?.id === task.id}
+              onOpen={handleOpenTask}
+              onDelete={handleDeleteTask}
+            />
+          ))
         )}
       </div>
 
       {/* 底部计数 */}
-      {projectFiles.length > 0 && (
+      {completedTasks.length > 0 && (
         <div className="px-3 h-6 border-t border-surface-700 flex items-center justify-between text-xs text-text-dim shrink-0">
-          <span>{projectFiles.length} 个素材</span>
-          <span>{projectFiles.reduce((sum, f) => sum + (f.children?.length || 0), 0)} 个片段</span>
+          <span>{completedTasks.length} 个视频</span>
+          <span>
+            {completedTasks.reduce((sum, t) => sum + (t.result?.clips?.filter(c => c.selected).length || 0), 0)} 个切片
+          </span>
         </div>
       )}
 

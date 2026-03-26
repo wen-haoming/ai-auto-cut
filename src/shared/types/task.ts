@@ -180,5 +180,11 @@ export const IPC_CHANNELS = {
   // Whisper 模型管理
   WHISPER_MODEL_LIST: 'whisper:model-list',
   WHISPER_MODEL_DOWNLOAD: 'whisper:model-download',
-  WHISPER_MODEL_DOWNLOAD_PROGRESS: 'whisper:model-download-progress'
+  WHISPER_MODEL_DOWNLOAD_PROGRESS: 'whisper:model-download-progress',
+
+  // AI Chat 对话
+  AI_CHAT_SEND: 'ai-chat:send',
+  AI_CHAT_STREAM: 'ai-chat:stream',
+  AI_CHAT_STREAM_END: 'ai-chat:stream-end',
+  AI_CHAT_STREAM_ERROR: 'ai-chat:stream-error'
 } as const

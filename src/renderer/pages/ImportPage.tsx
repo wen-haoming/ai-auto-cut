@@ -78,7 +78,7 @@ export function ImportPage() {
       const task = await window.electronAPI.createTask(videoPath, taskConfig)
       setCurrentTask(task)
       setLoading(false)
-      setCurrentPage('processing')
+      setCurrentPage('results')
     } catch (err: any) {
       message.error(`创建任务失败: ${err.message}`)
       setLoading(false)

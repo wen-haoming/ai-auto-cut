@@ -4,6 +4,8 @@ import { ConfigProvider, theme } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
 import App from './App'
 import './styles/index.css'
+import '@xzdarcy/react-timeline-editor/dist/react-timeline-editor.css'
+import './styles/timeline-editor.css'
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

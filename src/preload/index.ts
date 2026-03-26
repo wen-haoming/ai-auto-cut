@@ -154,6 +154,31 @@ const api = {
       callback(modelId, pct, msg)
     ipcRenderer.on(IPC_CHANNELS.WHISPER_MODEL_DOWNLOAD_PROGRESS, handler)
     return () => ipcRenderer.removeListener(IPC_CHANNELS.WHISPER_MODEL_DOWNLOAD_PROGRESS, handler)
+  },
+
+  // AI Chat 对话
+  aiChatSend: (chatId: string, userMessage: string, context: any) =>
+    ipcRenderer.invoke(IPC_CHANNELS.AI_CHAT_SEND, chatId, userMessage, context),
+
+  onAIChatStream: (callback: (chatId: string, chunk: string, fullText: string) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, chatId: string, chunk: string, fullText: string) =>
+      callback(chatId, chunk, fullText)
+    ipcRenderer.on(IPC_CHANNELS.AI_CHAT_STREAM, handler)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.AI_CHAT_STREAM, handler)
+  },
+
+  onAIChatStreamEnd: (callback: (chatId: string, fullText: string) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, chatId: string, fullText: string) =>
+      callback(chatId, fullText)
+    ipcRenderer.on(IPC_CHANNELS.AI_CHAT_STREAM_END, handler)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.AI_CHAT_STREAM_END, handler)
+  },
+
+  onAIChatStreamError: (callback: (chatId: string, error: string) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, chatId: string, error: string) =>
+      callback(chatId, error)
+    ipcRenderer.on(IPC_CHANNELS.AI_CHAT_STREAM_ERROR, handler)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.AI_CHAT_STREAM_ERROR, handler)
   }
 }
 

@@ -1,7 +1,7 @@
 import { create } from 'zustand'
-import type { Task, TaskConfig, TaskProgress, VideoMeta } from '@shared/types/task'
+import type { Task, TaskConfig, TaskProgress, VideoMeta, ClipCandidate } from '@shared/types/task'
 
-export type AppPage = 'import' | 'processing' | 'results'
+export type AppPage = 'home' | 'import' | 'processing' | 'results'
 
 const TASK_STORAGE_KEY = 'ai-cut-tasks'
 const TABS_STORAGE_KEY = 'ai-cut-tabs'
@@ -51,7 +51,7 @@ function loadTabs(): { tabs: TaskTab[]; activeTabId: string } {
   } catch {
     // ignore
   }
-  const defaultTab: TaskTab = { id: 'new-import', label: '导入', page: 'import', taskId: null, videoPath: null }
+  const defaultTab: TaskTab = { id: 'new-home', label: '首页', page: 'home', taskId: null, videoPath: null }
   return { tabs: [defaultTab], activeTabId: 'new-import' }
 }
 
@@ -82,9 +82,9 @@ function initTabState(tabs: TaskTab[], activeTabId: string, taskHistory: Task[])
       if (hist && (hist.status === 'review' || hist.status === 'exported')) {
         return { ...tab, page: 'results' as AppPage }
       }
-      // 否则降级到 import（运行中任务重启后已丢失），同时清除关联的 taskId
+      // 否则降级到 home（运行中任务重启后已丢失），同时清除关联的 taskId
       if (tab.taskId) taskIdsToRemove.push(tab.taskId)
-      return { ...tab, page: 'import' as AppPage, taskId: null }
+      return { ...tab, page: 'home' as AppPage, taskId: null }
     }
     return tab
   })
@@ -110,7 +110,7 @@ function initTabState(tabs: TaskTab[], activeTabId: string, taskHistory: Task[])
   return {
     tabs: fixedTabs,
     activeTabId,
-    currentPage: activeTab?.page || 'import',
+    currentPage: activeTab?.page || 'home',
     currentTask: task,
     videoMeta: task?.videoMeta || null,
     videoPath: activeTab?.videoPath || task?.videoMeta?.filePath || null,
@@ -183,6 +183,25 @@ interface TaskStore {
   // 切片播放范围
   previewClipRange: { start: number; end: number; _ts: number } | null
   setPreviewClipRange: (range: { start: number; end: number } | null) => void
+
+  // ---- Timeline 编辑状态 ----
+  /** 当前选中/高亮的切片 ID */
+  activeClipId: string | null
+  setActiveClipId: (id: string | null) => void
+
+  /** 轨道编辑器游标时间（秒） */
+  editorCursorTime: number
+  setEditorCursorTime: (time: number) => void
+
+  /** 编辑器中的切片数据（从 currentTask.result.clips 初始化，独立管理编辑状态） */
+  editorClips: ClipCandidate[]
+  setEditorClips: (clips: ClipCandidate[]) => void
+
+  /** 更新单个切片的时间范围 */
+  updateClipTimeRange: (clipId: string, startTime: number, endTime: number) => void
+
+  /** 切换切片选中状态 */
+  toggleClipSelection: (clipId: string) => void
 
   // 重置
   reset: () => void
@@ -549,12 +568,41 @@ export const useTaskStore = create<TaskStore>((set, get) => ({
   previewClipRange: null,
   setPreviewClipRange: (range) => set({ previewClipRange: range ? { ...range, _ts: Date.now() } : null }),
 
+  // ---- Timeline 编辑状态 ----
+  activeClipId: null,
+  setActiveClipId: (id) => set({ activeClipId: id }),
+
+  editorCursorTime: 0,
+  setEditorCursorTime: (time) => set({ editorCursorTime: time }),
+
+  editorClips: [],
+  setEditorClips: (clips) => set({ editorClips: clips }),
+
+  updateClipTimeRange: (clipId, startTime, endTime) =>
+    set((state) => ({
+      editorClips: state.editorClips.map((c) =>
+        c.id === clipId
+          ? { ...c, startTime, endTime, duration: endTime - startTime }
+          : c
+      )
+    })),
+
+  toggleClipSelection: (clipId) =>
+    set((state) => ({
+      editorClips: state.editorClips.map((c) =>
+        c.id === clipId ? { ...c, selected: !c.selected } : c
+      )
+    })),
+
   reset: () =>
     set({
-      currentPage: 'import',
+      currentPage: 'home',
       currentTask: null,
       videoMeta: null,
       videoPath: null,
-      taskConfig: { ...defaultConfig }
+      taskConfig: { ...defaultConfig },
+      activeClipId: null,
+      editorCursorTime: 0,
+      editorClips: []
     })
 }))

@@ -1098,3 +1098,207 @@ function formatSec(seconds: number): string {
   const sec = Math.floor(s % 60)
   return `${m.toString().padStart(2, '0')}:${sec.toString().padStart(2, '0')}`
 }
+
+// ============================================================
+// AI Chat 对话服务 — 支持流式输出
+// ============================================================
+
+export interface AIChatContext {
+  /** 视频文件名 */
+  videoFileName?: string
+  /** 视频时长（秒） */
+  videoDuration?: number
+  /** 转写文本（可能很长，会截断） */
+  transcript?: string
+  /** 当前所有切片 */
+  clips?: ClipCandidate[]
+  /** 当前选中的切片 */
+  activeClip?: ClipCandidate | null
+  /** 对话历史 */
+  history?: Array<{ role: 'user' | 'assistant'; content: string }>
+}
+
+/**
+ * AI Chat 流式对话
+ * 将用户消息 + 上下文发送给 LLM，流式返回结果
+ */
+export async function runAIChatStream(
+  chatId: string,
+  apiKey: string,
+  model: string,
+  userMessage: string,
+  context: AIChatContext
+): Promise<string> {
+  const { videoFileName, videoDuration, transcript, clips, activeClip, history } = context
+
+  // 构建系统提示词
+  const systemParts: string[] = [
+    '你是一个专业的 AI 视频剪辑助手，正在帮助用户分析和编辑视频切片。',
+    '你可以：',
+    '1. 分析某个切片的内容，给出优化建议',
+    '2. 根据用户指定的侧重点重新分析视频，生成新的切片方案',
+    '3. 优化切片标题、摘要',
+    '4. 回答关于视频内容的问题',
+    '',
+    '## 回复格式规范',
+    '你的回复可以包含普通文本和结构化的操作卡片。',
+    '当你需要建议修改切片时，请在回复中嵌入 JSON 操作块，格式如下：',
+    '',
+    '```action',
+    '{',
+    '  "type": "update_clip" | "suggest_clips" | "analysis_card",',
+    '  "data": { ... }',
+    '}',
+    '```',
+    '',
+    '### 操作类型说明：',
+    '- **update_clip**: 建议更新某个切片的属性（标题、摘要、时间范围等）',
+    '  data: { "clipId": "xxx", "title?": "新标题", "summary?": "新摘要", "reason?": "新理由", "score?": 85 }',
+    '',
+    '- **suggest_clips**: 建议一组新的切片方案（用于重新分析场景）',
+    '  data: { "clips": [{ "title": "...", "startTime": 0, "endTime": 60, "summary": "...", "reason": "...", "score": 80 }] }',
+    '',
+    '- **analysis_card**: 分析结果卡片（用于展示分析结论）',
+    '  data: { "title": "分析标题", "points": ["要点1", "要点2"], "suggestion": "建议内容" }',
+    '',
+    '注意：',
+    '- 操作块之外可以有正常的文字说明',
+    '- 不是所有回复都需要操作块，简单问答直接用文字回复即可',
+    '- 回复请使用中文'
+  ]
+
+  // 注入视频上下文
+  if (videoFileName || videoDuration) {
+    systemParts.push('')
+    systemParts.push('## 当前视频信息')
+    if (videoFileName) systemParts.push(`- 文件名：${videoFileName}`)
+    if (videoDuration) systemParts.push(`- 总时长：${videoDuration} 秒（${Math.ceil(videoDuration / 60)} 分钟）`)
+  }
+
+  // 注入切片上下文
+  if (clips && clips.length > 0) {
+    systemParts.push('')
+    systemParts.push(`## 当前切片列表（共 ${clips.length} 个）`)
+    for (const c of clips) {
+      systemParts.push(`- [${formatSec(c.startTime)}-${formatSec(c.endTime)}] "${c.title}" — ${c.summary} (评分: ${c.score}, ${c.selected ? '已选' : '未选'})`)
+    }
+  }
+
+  // 注入当前选中切片
+  if (activeClip) {
+    systemParts.push('')
+    systemParts.push('## 用户当前选中的切片')
+    systemParts.push(`- ID: ${activeClip.id}`)
+    systemParts.push(`- 标题: ${activeClip.title}`)
+    systemParts.push(`- 时间: ${formatSec(activeClip.startTime)} - ${formatSec(activeClip.endTime)}（${activeClip.duration}秒）`)
+    systemParts.push(`- 摘要: ${activeClip.summary}`)
+    systemParts.push(`- 推荐理由: ${activeClip.reason}`)
+    systemParts.push(`- 评分: ${activeClip.score}`)
+  }
+
+  // 注入转写文本（截断到合理长度）
+  if (transcript) {
+    const maxLen = 6000
+    const truncated = transcript.length > maxLen
+      ? transcript.substring(0, maxLen) + '\n...（转写文本已截断）'
+      : transcript
+    systemParts.push('')
+    systemParts.push('## 视频转写文本')
+    systemParts.push(truncated)
+  }
+
+  const systemPrompt = systemParts.join('\n')
+
+  // 构建消息列表（包含历史对话）
+  const messages: Array<{ role: 'user' | 'assistant'; content: string }> = []
+  if (history && history.length > 0) {
+    // 只保留最近 10 轮对话
+    const recentHistory = history.slice(-20)
+    messages.push(...recentHistory)
+  }
+  messages.push({ role: 'user', content: userMessage })
+
+  // 调用 LLM
+  const url = `${MINIMAX_BASE_URL}/messages`
+  const fixedModel = 'MiniMax-M2.7'
+
+  const body = JSON.stringify({
+    model: fixedModel,
+    max_tokens: 4096,
+    system: systemPrompt,
+    messages,
+    stream: true
+  })
+
+  const response = await net.fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': apiKey,
+      'anthropic-version': '2023-06-01'
+    },
+    body
+  })
+
+  if (!response.ok) {
+    const errorText = await response.text()
+    throw new Error(`API 请求失败 (${response.status}): ${errorText}`)
+  }
+
+  if (!response.body) {
+    throw new Error('API 响应无 body')
+  }
+
+  let fullText = ''
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+
+  const windows = BrowserWindow.getAllWindows()
+
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+
+    buffer += decoder.decode(value, { stream: true })
+    const lines = buffer.split('\n')
+    buffer = lines.pop() || ''
+
+    for (const line of lines) {
+      const trimmed = line.trim()
+      if (!trimmed || trimmed.startsWith('event:')) continue
+      if (!trimmed.startsWith('data:')) continue
+
+      const data = trimmed.slice(5).trim()
+      if (data === '[DONE]') continue
+
+      try {
+        const parsed = JSON.parse(data)
+        if (parsed.type === 'content_block_delta' && parsed.delta?.text) {
+          const chunk = parsed.delta.text
+          fullText += chunk
+          // 发送流式 chunk 到 renderer
+          for (const win of windows) {
+            if (!win.isDestroyed()) {
+              win.webContents.send(IPC_CHANNELS.AI_CHAT_STREAM, chatId, chunk, fullText)
+            }
+          }
+        }
+        if (parsed.type === 'error') {
+          throw new Error(`API 流式错误: ${parsed.error?.message || JSON.stringify(parsed.error)}`)
+        }
+      } catch (e: any) {
+        if (e.message?.startsWith('API 流式错误')) throw e
+      }
+    }
+  }
+
+  // 发送完成事件
+  for (const win of windows) {
+    if (!win.isDestroyed()) {
+      win.webContents.send(IPC_CHANNELS.AI_CHAT_STREAM_END, chatId, fullText)
+    }
+  }
+
+  return fullText
+}

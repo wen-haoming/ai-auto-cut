@@ -76,9 +76,9 @@ export function TaskTabBar() {
 
   const handleNewTab = () => {
     const newTab: TaskTab = {
-      id: `new-import-${Date.now()}`,
-      label: '导入',
-      page: 'import',
+      id: `new-home-${Date.now()}`,
+      label: '首页',
+      page: 'home',
       taskId: null,
       videoPath: null
     }
