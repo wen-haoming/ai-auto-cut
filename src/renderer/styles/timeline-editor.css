@@ -1,0 +1,97 @@
+/* Timeline Editor 暗色主题样式覆写 */
+
+/* 整体容器 */
+.timeline-editor-wrapper .timeline-editor {
+  background-color: #1a1a1a !important;
+  color: #e0e0e0 !important;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+/* 时间刻度区域 */
+.timeline-editor-wrapper .timeline-editor-time-area {
+  background-color: #1e1e1e !important;
+  border-bottom: 1px solid #2a2a2a !important;
+}
+
+/* 刻度线 */
+.timeline-editor-wrapper .timeline-editor-time-area .timeline-editor-time-unit {
+  border-left-color: #3a3a3a !important;
+}
+
+/* 刻度文字 */
+.timeline-editor-wrapper .timeline-editor-time-area .timeline-editor-time-unit-text {
+  color: #707070 !important;
+  font-size: 10px !important;
+}
+
+/* 轨道行 */
+.timeline-editor-wrapper .timeline-editor-edit-row {
+  background-color: #1a1a1a !important;
+  border-bottom: 1px solid #222222 !important;
+}
+
+.timeline-editor-wrapper .timeline-editor-edit-row:hover {
+  background-color: #1e1e1e !important;
+}
+
+/* Action 色块 */
+.timeline-editor-wrapper .timeline-editor-action {
+  border-radius: 4px !important;
+  overflow: hidden !important;
+}
+
+/* 游标线 */
+.timeline-editor-wrapper .timeline-editor-cursor {
+  background-color: #29ccff !important;
+  width: 2px !important;
+}
+
+/* 游标头部 */
+.timeline-editor-wrapper .timeline-editor-cursor-top {
+  background-color: #29ccff !important;
+  border-color: #29ccff !important;
+}
+
+/* 拖拽辅助线 */
+.timeline-editor-wrapper .timeline-editor-drag-line {
+  background-color: #29ccff !important;
+  opacity: 0.5 !important;
+}
+
+/* 隐藏左侧标签区域，让轨道撑满宽度 */
+.timeline-editor-wrapper .timeline-editor-left {
+  display: none !important;
+  width: 0 !important;
+}
+
+/* 滚动条样式 */
+.timeline-editor-wrapper .timeline-editor ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.timeline-editor-wrapper .timeline-editor ::-webkit-scrollbar-track {
+  background: #1a1a1a;
+}
+
+.timeline-editor-wrapper .timeline-editor ::-webkit-scrollbar-thumb {
+  background: #3a3a3a;
+  border-radius: 3px;
+}
+
+.timeline-editor-wrapper .timeline-editor ::-webkit-scrollbar-thumb:hover {
+  background: #4a4a4a;
+}
+
+/* 音频轨道行 — 较矮 */
+.timeline-editor-wrapper .timeline-editor-edit-row:nth-child(2) {
+  height: 28px !important;
+  min-height: 28px !important;
+}
+
+/* 字幕轨道行 — 较矮 */
+.timeline-editor-wrapper .timeline-editor-edit-row:nth-child(3) {
+  height: 24px !important;
+  min-height: 24px !important;
+}

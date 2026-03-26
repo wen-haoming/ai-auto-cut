@@ -1,9 +1,12 @@
 import { useState, useCallback, useRef, useEffect, useMemo } from 'react'
 import { Bubble, Sender } from '@ant-design/x'
 import type { BubbleProps } from '@ant-design/x'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import {
   Sparkles, Scissors, RotateCcw, Target, Lightbulb, Loader2,
-  Play, Clock, Star, ChevronRight, Check, AlertCircle, Zap
+  Play, Clock, Star, ChevronRight, Check, AlertCircle, Zap,
+  Undo2, Redo2
 } from 'lucide-react'
 import { useTaskStore } from '../../../store/useTaskStore'
 import { useSettingsStore } from '../store/useSettingsStore'
@@ -55,6 +58,35 @@ function formatSec(seconds: number): string {
   const m = Math.floor(s / 60)
   const sec = Math.floor(s % 60)
   return `${m.toString().padStart(2, '0')}:${sec.toString().padStart(2, '0')}`
+}
+
+/**
+ * 健壮的时间解析：支持多种格式
+ * - 纯数字（秒）: 90 → 90
+ * - MM:SS: "1:30" → 90
+ * - HH:MM:SS: "0:01:30" → 90
+ * - 带单位: "1分30秒" → 90
+ */
+function parseTime(value: any): number {
+  if (typeof value === 'number' && !isNaN(value)) return value
+  if (typeof value !== 'string') return 0
+  const str = value.trim()
+  // 纯数字
+  if (/^\d+(\.\d+)?$/.test(str)) return parseFloat(str)
+  // HH:MM:SS 或 MM:SS
+  const colonMatch = str.match(/^(?:(\d+):)?(\d+):(\d+(?:\.\d+)?)$/)
+  if (colonMatch) {
+    const h = parseInt(colonMatch[1] || '0', 10)
+    const m = parseInt(colonMatch[2], 10)
+    const s = parseFloat(colonMatch[3])
+    return h * 3600 + m * 60 + s
+  }
+  // 中文格式: "1分30秒"
+  const cnMatch = str.match(/(\d+)\s*分\s*(\d+)?\s*秒?/)
+  if (cnMatch) {
+    return parseInt(cnMatch[1], 10) * 60 + parseInt(cnMatch[2] || '0', 10)
+  }
+  return Number(str) || 0
 }
 
 /** 从 AI 回复中解析 action 块 */
@@ -315,6 +347,36 @@ export function AIChatPanel() {
   const currentChatIdRef = useRef<string>('')
   const streamingMsgIdRef = useRef<string>('')
 
+  // ---- Undo / Redo 历史栈 ----
+  const [clipHistory, setClipHistory] = useState<ClipCandidate[][]>([])
+  const [clipFuture, setClipFuture] = useState<ClipCandidate[][]>([])
+
+  /** 将当前切片状态压入历史栈 */
+  const pushClipHistory = useCallback((currentClips: ClipCandidate[]) => {
+    setClipHistory(prev => [...prev.slice(-30), currentClips]) // 最多保留 30 步
+    setClipFuture([]) // 新操作清空 redo 栈
+  }, [])
+
+  /** 撤销 */
+  const handleUndo = useCallback(() => {
+    if (clipHistory.length === 0) return
+    const prev = [...clipHistory]
+    const lastState = prev.pop()!
+    setClipHistory(prev)
+    setClipFuture(f => [...f, editorClips]) // 当前状态压入 redo 栈
+    setEditorClips(lastState)
+  }, [clipHistory, editorClips, setEditorClips])
+
+  /** 重做 */
+  const handleRedo = useCallback(() => {
+    if (clipFuture.length === 0) return
+    const future = [...clipFuture]
+    const nextState = future.pop()!
+    setClipFuture(future)
+    setClipHistory(h => [...h, editorClips]) // 当前状态压入 undo 栈
+    setEditorClips(nextState)
+  }, [clipFuture, editorClips, setEditorClips])
+
   // 当前选中的切片
   const activeClip = useMemo(
     () => activeClipId ? editorClips.find(c => c.id === activeClipId) || null : null,
@@ -452,17 +514,23 @@ export function AIChatPanel() {
   /** 应用切片建议方案 */
   const handleApplyClipSuggestion = useCallback((suggestedClips: any[]) => {
     if (!suggestedClips || suggestedClips.length === 0) return
-    const newClips: ClipCandidate[] = suggestedClips.map((c: any) => ({
-      id: genId(),
-      title: c.title || '未命名',
-      startTime: Number(c.startTime) || 0,
-      endTime: Number(c.endTime) || 0,
-      duration: Math.max(0, (Number(c.endTime) || 0) - (Number(c.startTime) || 0)),
-      summary: c.summary || '',
-      reason: c.reason || '',
-      score: Math.min(100, Math.max(0, Number(c.score) || 50)),
-      selected: (Number(c.score) || 50) >= 60
-    }))
+    // 保存当前状态到历史栈
+    pushClipHistory(editorClips)
+    const newClips: ClipCandidate[] = suggestedClips.map((c: any) => {
+      const start = parseTime(c.startTime)
+      const end = parseTime(c.endTime)
+      return {
+        id: genId(),
+        title: c.title || '未命名',
+        startTime: start,
+        endTime: end,
+        duration: Math.max(0, end - start),
+        summary: c.summary || '',
+        reason: c.reason || '',
+        score: Math.min(100, Math.max(0, Number(c.score) || 50)),
+        selected: (Number(c.score) || 50) >= 60
+      }
+    })
     setEditorClips(newClips)
     setMessages(prev => [...prev, {
       id: genId(),
@@ -470,11 +538,13 @@ export function AIChatPanel() {
       content: `✅ 已应用新的切片方案，共 ${newClips.length} 个切片。你可以在左侧列表和时间线中查看。`,
       timestamp: Date.now()
     }])
-  }, [setEditorClips])
+  }, [editorClips, setEditorClips])
 
   /** 应用切片更新 */
   const handleApplyClipUpdate = useCallback((data: any) => {
     if (!data.clipId) return
+    // 保存当前状态到历史栈
+    pushClipHistory(editorClips)
     setEditorClips(editorClips.map(c => {
       if (c.id !== data.clipId) return c
       return {
@@ -493,39 +563,25 @@ export function AIChatPanel() {
     }])
   }, [editorClips, setEditorClips])
 
-  /** 渲染消息内容（含 Markdown 简单处理 + 操作卡片） */
+  /** 渲染消息内容（Markdown 渲染 + 操作卡片） */
   const renderMessageContent = useCallback((msg: ChatMessage) => {
     const content = msg.content || ''
 
-    // 流式输出中，直接显示文本 + 光标
+    // 流式输出中，显示 Markdown + 光标
     if (msg.streaming) {
+      const cleanContent = content.replace(/```action[\s\S]*?```/g, '').replace(/```action[\s\S]*$/g, '')
       return (
-        <div className="text-sm leading-relaxed">
-          <span
-            className="whitespace-pre-wrap"
-            dangerouslySetInnerHTML={{
-              __html: content
-                .replace(/```action[\s\S]*?```/g, '') // 隐藏未完成的 action 块
-                .replace(/\*\*(.*?)\*\*/g, '<strong class="text-brand-blue">$1</strong>')
-                .replace(/\n/g, '<br/>')
-            }}
-          />
+        <div className="text-sm leading-relaxed ai-chat-markdown">
+          <ReactMarkdown remarkPlugins={[remarkGfm]}>{cleanContent}</ReactMarkdown>
           <span className="inline-block w-1.5 h-4 bg-brand-blue ml-0.5 animate-pulse align-middle" />
         </div>
       )
     }
 
-    // 完成的消息
+    // 完成的消息 — 完整 Markdown 渲染
     return (
-      <div className="text-sm leading-relaxed">
-        <div
-          className="whitespace-pre-wrap"
-          dangerouslySetInnerHTML={{
-            __html: content
-              .replace(/\*\*(.*?)\*\*/g, '<strong class="text-brand-blue">$1</strong>')
-              .replace(/\n/g, '<br/>')
-          }}
-        />
+      <div className="text-sm leading-relaxed ai-chat-markdown">
+        <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
         {/* 渲染操作卡片 */}
         {msg.actions?.map((action, i) => {
           switch (action.type) {
@@ -708,12 +764,49 @@ export function AIChatPanel() {
 
       {/* 底部输入区域 */}
       <div className="shrink-0 border-t border-surface-600/30 p-3">
-        {isLoading && (
-          <div className="flex items-center gap-1.5 mb-2 text-[11px] text-brand-blue">
-            <Loader2 className="w-3 h-3 animate-spin" />
-            <span>AI 正在思考...</span>
+        {/* Undo / Redo 按钮 + 加载状态 */}
+        <div className="flex items-center justify-between mb-2">
+          <div className="flex items-center gap-1">
+            <button
+              onClick={handleUndo}
+              disabled={clipHistory.length === 0}
+              title="撤销 (Ctrl+Z)"
+              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] border transition-colors ${
+                clipHistory.length === 0
+                  ? 'border-surface-700/30 text-text-dim cursor-not-allowed opacity-40'
+                  : 'border-surface-700/50 text-text-muted hover:text-brand-blue hover:border-brand-blue/30 cursor-pointer'
+              }`}
+            >
+              <Undo2 className="w-3 h-3" />
+              撤销
+              {clipHistory.length > 0 && (
+                <span className="text-[9px] text-text-dim">({clipHistory.length})</span>
+              )}
+            </button>
+            <button
+              onClick={handleRedo}
+              disabled={clipFuture.length === 0}
+              title="重做 (Ctrl+Shift+Z)"
+              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] border transition-colors ${
+                clipFuture.length === 0
+                  ? 'border-surface-700/30 text-text-dim cursor-not-allowed opacity-40'
+                  : 'border-surface-700/50 text-text-muted hover:text-brand-blue hover:border-brand-blue/30 cursor-pointer'
+              }`}
+            >
+              <Redo2 className="w-3 h-3" />
+              重做
+              {clipFuture.length > 0 && (
+                <span className="text-[9px] text-text-dim">({clipFuture.length})</span>
+              )}
+            </button>
           </div>
-        )}
+          {isLoading && (
+            <div className="flex items-center gap-1.5 text-[11px] text-brand-blue">
+              <Loader2 className="w-3 h-3 animate-spin" />
+              <span>AI 正在思考...</span>
+            </div>
+          )}
+        </div>
         <Sender
           value={inputValue}
           onChange={setInputValue}
